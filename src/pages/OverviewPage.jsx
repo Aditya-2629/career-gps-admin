@@ -1,0 +1,546 @@
+import React, { useEffect, useState, useCallback } from 'react';
+import { useNavigate } from 'react-router-dom';
+import {
+  Activity,
+  Users,
+  FileCheck2,
+  TrendingDown,
+  PhoneCall,
+  Coins,
+  Wallet,
+  ArrowRight,
+  CalendarClock,
+  UserX,
+} from 'lucide-react';
+import { api } from '../lib/api';
+import {
+  formatInr,
+  formatNumber,
+  formatPct,
+  formatUsd,
+} from '../lib/format';
+import {
+  SectionHeader,
+  Surface,
+  Skeleton,
+  ErrorBanner,
+} from '../components/ui/Primitives';
+import InfoTooltip from '../components/ui/InfoTooltip';
+import TrafficFunnelDiagram from '../components/charts/TrafficFunnelDiagram';
+import CostTrendChart from '../components/charts/CostTrendChart';
+import ModelBreakdownDonut from '../components/charts/ModelBreakdownDonut';
+import AttributionChart from '../components/charts/AttributionChart';
+import SkillGapHeatmap from '../components/charts/SkillGapHeatmap';
+import GhostLeadsTable from '../components/live/GhostLeadsTable';
+
+function KpiItem({
+  label,
+  tooltip,
+  value,
+  subtext,
+  icon: Icon,
+  toneClass,
+  loading,
+}) {
+  return (
+    <Surface className="p-4">
+      {loading ? (
+        <div className="space-y-2">
+          <Skeleton className="h-3.5 w-24" />
+          <Skeleton className="h-6 w-20" />
+          <Skeleton className="h-3 w-28" />
+        </div>
+      ) : (
+        <>
+          <div className="flex items-center justify-between gap-1">
+            <span className="flex items-center gap-1 text-[11px] font-medium text-slate-500">
+              <span>{label}</span>
+              {tooltip && <InfoTooltip text={tooltip} label={label} />}
+            </span>
+            <Icon className={`h-4 w-4 shrink-0 ${toneClass}`} />
+          </div>
+          <div className="font-mono-num mt-1.5 text-xl font-semibold tracking-tight text-[#0F172A]">
+            {value}
+          </div>
+          {subtext && (
+            <div className="font-mono-num mt-1 text-[11px] text-slate-500">
+              {subtext}
+            </div>
+          )}
+        </>
+      )}
+    </Surface>
+  );
+}
+
+export default function OverviewPage() {
+  const navigate = useNavigate();
+  const [range, setRange] = useState('14d');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  const [overview, setOverview] = useState(null);
+  const [stats, setStats] = useState(null);
+  const [leadStats, setLeadStats] = useState(null);
+  const [llmQuotas, setLlmQuotas] = useState(null);
+  const [orBalance, setOrBalance] = useState(null);
+  const [leadsList, setLeadsList] = useState([]);
+  const [attribution, setAttribution] = useState([]);
+  const [skillGaps, setSkillGaps] = useState([]);
+  const [skillRole, setSkillRole] = useState('');
+
+  // Monthly budget estimator slider (50 to 2,000 leads/month)
+  const [estMonthlyLeads, setEstMonthlyLeads] = useState(250);
+
+  const loadData = useCallback(async () => {
+    setError('');
+    try {
+      const [
+        ovRes,
+        stRes,
+        lsRes,
+        llmRes,
+        orRes,
+        leadsRes,
+        attrRes,
+        gapsRes,
+      ] = await Promise.allSettled([
+        api.getAnalyticsOverview(),
+        api.getStats(),
+        api.getLeadsStats(),
+        api.getLlmCallsAndQuotas(),
+        api.getOpenRouterBalance(),
+        api.getLeads({ limit: 100 }),
+        api.getAnalyticsAttribution(),
+        api.getAnalyticsSkillGaps(skillRole ? { role: skillRole } : undefined),
+      ]);
+
+      if (ovRes.status === 'fulfilled') setOverview(ovRes.value);
+      if (stRes.status === 'fulfilled')
+        setStats(stRes.value?.stats || stRes.value);
+      if (lsRes.status === 'fulfilled') setLeadStats(lsRes.value);
+      if (llmRes.status === 'fulfilled') setLlmQuotas(llmRes.value);
+      if (orRes.status === 'fulfilled') setOrBalance(orRes.value);
+      if (leadsRes.status === 'fulfilled') {
+        setLeadsList(leadsRes.value?.leads || leadsRes.value?.data || []);
+      }
+      if (attrRes.status === 'fulfilled') {
+        const a =
+          attrRes.value?.sources ||
+          attrRes.value?.attribution ||
+          attrRes.value?.data ||
+          (Array.isArray(attrRes.value) ? attrRes.value : []);
+        setAttribution(a);
+      }
+      if (gapsRes.status === 'fulfilled') {
+        const g =
+          gapsRes.value?.skills ||
+          gapsRes.value?.gaps ||
+          gapsRes.value?.data ||
+          (Array.isArray(gapsRes.value) ? gapsRes.value : []);
+        setSkillGaps(g);
+      }
+
+      const allRejected = [ovRes, stRes, lsRes, llmRes, orRes].every(
+        (r) => r.status === 'rejected'
+      );
+      if (allRejected) {
+        const firstErr = [ovRes, stRes, lsRes].find(
+          (r) => r.status === 'rejected'
+        )?.reason;
+        setError(
+          firstErr?.message ||
+            'Unable to reach Career GPS backend analytics endpoints.'
+        );
+      }
+    } catch (err) {
+      setError(err.message || 'Failed to load overview telemetry.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadData();
+    const id = setInterval(loadData, 15000);
+    const onRefresh = () => loadData();
+    window.addEventListener('cgps:refresh', onRefresh);
+    return () => {
+      clearInterval(id);
+      window.removeEventListener('cgps:refresh', onRefresh);
+    };
+  }, [loadData]);
+
+  // Exact backend field mappings
+  const activeNow = overview?.liveActiveCount ?? 0;
+
+  const dailyHistory = Array.isArray(overview?.dailyHistory)
+    ? overview.dailyHistory
+    : [];
+  const daysLimit = parseInt(range, 10) || 14;
+  const slicedHistory = dailyHistory.slice(-daysLimit);
+
+  const spendByDate = new Map();
+  (orBalance?.dailySpend?.last7Days || []).forEach((d) => {
+    spendByDate.set(d.date, d.spendUsd);
+  });
+
+  const chartSeries = slicedHistory.map((d) => ({
+    date: d.date,
+    visits: Number(d.totalVisitors ?? 0),
+    completed: Number(d.completedReports ?? 0),
+    costUsd: Number(spendByDate.get(d.date) ?? 0),
+  }));
+
+  const todayRow = dailyHistory[dailyHistory.length - 1] || {};
+  const visitsToday = todayRow.totalVisitors ?? stats?.newToday ?? 0;
+  const completedCount =
+    stats?.withReport ?? stats?.totalReports ?? todayRow.completedReports ?? 0;
+  const callsBooked = leadStats?.stages?.scheduled ?? 0;
+  const totalLeads = leadStats?.totalLeads ?? stats?.totalUsers ?? 0;
+  const dropOffRate =
+    visitsToday > 0
+      ? Math.max(
+          0,
+          ((visitsToday - (todayRow.completedReports ?? 0)) / visitsToday) *
+            100
+        )
+      : totalLeads > 0
+        ? Math.max(0, ((totalLeads - completedCount) / totalLeads) * 100)
+        : 0;
+
+  const todaySpendUsd =
+    orBalance?.dailySpend?.todayUsd ??
+    stats?.todayLlmSpendUsd ??
+    llmQuotas?.summary?.totalSpendUsd ??
+    0;
+  const avgCostPerLeadUsd =
+    stats?.avgCostPerLeadUsd ??
+    llmQuotas?.summary?.avgCostPerRunUsd ??
+    (completedCount > 0 && todaySpendUsd > 0
+      ? todaySpendUsd / completedCount
+      : 0);
+
+  const remainingUsd =
+    orBalance?.limitRemaining ??
+    orBalance?.remainingUsd ??
+    (orBalance?.limit != null && orBalance?.usage != null
+      ? Number(orBalance.limit) - Number(orBalance.usage)
+      : 0);
+  const effectiveUnitCost =
+    avgCostPerLeadUsd > 0 ? avgCostPerLeadUsd : 0.008;
+  const estRunwayCandidates =
+    remainingUsd > 0 ? Math.floor(remainingUsd / effectiveUnitCost) : 0;
+  const estMonthlyUsd = estMonthlyLeads * effectiveUnitCost;
+
+  const stageCounts = {
+    new: leadStats?.stages?.new ?? 0,
+    callBooked:
+      leadStats?.stages?.scheduled ?? leadStats?.stages?.call_booked ?? 0,
+    unlocked: leadStats?.stages?.unlocked ?? 0,
+    converted: leadStats?.stages?.converted ?? 0,
+  };
+
+  // Funnel mapping
+  const stepFunnel = overview?.stepFunnel || {};
+  const mappedFunnel = Object.keys(stepFunnel).length
+    ? {
+        landing:
+          stepFunnel.landing ??
+          stepFunnel['0'] ??
+          stepFunnel['1'] ??
+          visitsToday,
+        step1: stepFunnel.step1 ?? stepFunnel.resume ?? stepFunnel['2'] ?? 0,
+        step2: stepFunnel.step2 ?? stepFunnel.linkedin ?? stepFunnel['4'] ?? 0,
+        step3: stepFunnel.step3 ?? stepFunnel.context ?? stepFunnel['6'] ?? 0,
+        report: stepFunnel.report ?? stepFunnel['14'] ?? completedCount,
+        callBooked: callsBooked,
+        unlocked: leadStats?.stages?.converted ?? 0,
+      }
+    : null;
+
+  const modelSpend = (llmQuotas?.costByModel || []).map((m) => ({
+    name: m.model || 'Unknown',
+    value: Number(m.usd ?? 0),
+  }));
+
+  const bottleneckSplit = leadStats?.stages
+    ? Object.entries(leadStats.stages).map(([name, val]) => ({
+        name: name.charAt(0).toUpperCase() + name.slice(1),
+        value: Number(val ?? 0),
+      }))
+    : [];
+
+  const ghostLeads = (overview?.abandonedLeads || []).map((s) => ({
+    _id: s.sessionId,
+    sessionId: s.sessionId,
+    name: s.abandonedDraft?.name || 'Anonymous Visitor',
+    email: s.abandonedDraft?.email || '',
+    phone: s.abandonedDraft?.phone || '',
+    targetRole: s.abandonedDraft?.targetRole || '',
+    lastStep: s.currentStep || s.currentPhase || 'Unknown',
+    device: s.device || 'desktop',
+    lastActiveAt: s.lastHeartbeatAt,
+  }));
+
+  // Today's Action Queue computations
+  const callsBookedUnlockPending = leadsList.filter((l) => {
+    const booked = Boolean(l.callBooked || l.leadStage === 'scheduled');
+    const unlocked = Boolean(l.reportUnlocked || l.isUnlocked || l.unlocked);
+    return booked && !unlocked;
+  }).length;
+
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const followUpsDueToday = leadsList.filter((l) => {
+    const isFollowUpStage = l.leadStage === 'follow_up';
+    const dueToday =
+      l.followUpDate && String(l.followUpDate).slice(0, 10) <= todayIso;
+    return isFollowUpStage || dueToday;
+  }).length;
+
+  const ghostWithContact = ghostLeads.filter(
+    (g) => Boolean(g.email || g.phone)
+  ).length;
+
+  return (
+    <div className="space-y-5">
+      <SectionHeader
+        title="Overview & Live Traffic"
+        subtitle="Real-time visitor sessions, conversion funnel, ghost leads, and LLM spend"
+      />
+
+      <ErrorBanner error={error} onRetry={loadData} />
+
+      {/* Today's Action Queue */}
+      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[#E2E8F0] bg-white px-4 py-2.5">
+        <span className="mr-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+          Today&apos;s Action Queue
+        </span>
+
+        <button
+          type="button"
+          onClick={() => navigate('/candidates?preset=calls_booked')}
+          className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-violet-200 bg-violet-50 px-3 py-1.5 text-xs font-medium text-violet-800 transition-colors hover:bg-violet-100"
+        >
+          <PhoneCall className="h-3.5 w-3.5 text-[#7C3AED]" />
+          <span className="font-mono-num font-semibold">
+            {formatNumber(callsBookedUnlockPending)}
+          </span>
+          <span>Calls Booked — Unlock Pending</span>
+          <ArrowRight className="h-3 w-3 opacity-70" />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => navigate('/candidates?preset=follow_up')}
+          className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-medium text-amber-800 transition-colors hover:bg-amber-100"
+        >
+          <CalendarClock className="h-3.5 w-3.5 text-[#F59E0B]" />
+          <span className="font-mono-num font-semibold">
+            {formatNumber(followUpsDueToday)}
+          </span>
+          <span>Follow-ups Due Today</span>
+          <ArrowRight className="h-3 w-3 opacity-70" />
+        </button>
+
+        <button
+          type="button"
+          onClick={() =>
+            document
+              .getElementById('ghost-leads-section')
+              ?.scrollIntoView({ behavior: 'smooth' })
+          }
+          className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-medium text-rose-800 transition-colors hover:bg-rose-100"
+        >
+          <UserX className="h-3.5 w-3.5 text-[#F43F5E]" />
+          <span className="font-mono-num font-semibold">
+            {formatNumber(ghostWithContact)}
+          </span>
+          <span>Ghost Leads with Contact Info</span>
+          <ArrowRight className="h-3 w-3 opacity-70" />
+        </button>
+      </div>
+
+      {/* Top KPI Strip */}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+        <KpiItem
+          loading={loading}
+          label="Active Now"
+          tooltip="Visitors who sent an active heartbeat on the Career GPS app in the last 5 minutes."
+          value={formatNumber(activeNow)}
+          subtext="Last 5m heartbeats"
+          icon={Activity}
+          toneClass="text-[#10B981]"
+        />
+        <KpiItem
+          loading={loading}
+          label="Visits Today"
+          value={formatNumber(visitsToday)}
+          subtext="DailyAnalyticsSummary"
+          icon={Users}
+          toneClass="text-[#6366F1]"
+        />
+        <KpiItem
+          loading={loading}
+          label="Completed Reports"
+          value={formatNumber(completedCount)}
+          subtext={`Of ${formatNumber(totalLeads)} total users`}
+          icon={FileCheck2}
+          toneClass="text-[#0EA5E9]"
+        />
+        <KpiItem
+          loading={loading}
+          label="Drop-off Rate"
+          tooltip="Percentage of today's visitors who left the assessment before generating their final report."
+          value={formatPct(dropOffRate)}
+          subtext="Pre-completion exit"
+          icon={TrendingDown}
+          toneClass="text-[#F43F5E]"
+        />
+        <KpiItem
+          loading={loading}
+          label="Calls Scheduled"
+          value={formatNumber(callsBooked)}
+          subtext="Pipeline scheduled"
+          icon={PhoneCall}
+          toneClass="text-[#7C3AED]"
+        />
+        <KpiItem
+          loading={loading}
+          label="Today's LLM Spend"
+          value={formatUsd(todaySpendUsd, 3)}
+          subtext={`${formatInr(todaySpendUsd, 1)} · Avg/Lead: ${formatUsd(avgCostPerLeadUsd, 3)} (${formatInr(avgCostPerLeadUsd, 2)})`}
+          icon={Coins}
+          toneClass="text-[#F59E0B]"
+        />
+      </div>
+
+      {/* OpenRouter Credit Runway & Monthly Budget Estimator + Stage Breakdown */}
+      <div className="grid gap-4 lg:grid-cols-12">
+        <Surface className="p-4 lg:col-span-7">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <Wallet className="h-4 w-4 text-[#6366F1]" />
+              <span className="text-xs font-semibold text-[#0F172A]">
+                OpenRouter Credit Runway
+              </span>
+              <InfoTooltip
+                label="Credit Runway"
+                text="Estimates how many more candidate assessments your current OpenRouter balance can power based on average AI cost per lead."
+              />
+            </div>
+            <div className="font-mono-num text-xs text-slate-700">
+              <span className="font-semibold text-[#0F172A]">
+                {formatUsd(remainingUsd, 2)} ({formatInr(remainingUsd, 0)})
+              </span>{' '}
+              ·{' '}
+              <span className="font-semibold text-[#10B981]">
+                ~{formatNumber(estRunwayCandidates)} candidates remaining
+              </span>
+            </div>
+          </div>
+
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3">
+            <div className="flex items-center gap-2 text-xs text-slate-600">
+              <span>Monthly Budget Estimator:</span>
+              <span className="font-mono-num font-semibold text-[#6366F1]">
+                {formatNumber(estMonthlyLeads)} leads/mo
+              </span>
+            </div>
+
+            <input
+              type="range"
+              min={50}
+              max={2000}
+              step={50}
+              value={estMonthlyLeads}
+              onChange={(e) => setEstMonthlyLeads(Number(e.target.value))}
+              className="w-44 accent-[#6366F1]"
+            />
+
+            <div className="font-mono-num text-xs font-semibold text-[#0F172A]">
+              Est: {formatUsd(estMonthlyUsd, 2)} / {formatInr(estMonthlyUsd, 0)}
+            </div>
+          </div>
+        </Surface>
+
+        {/* Compact Stage Breakdown Pill Strip */}
+        <Surface className="flex flex-wrap items-center gap-2 p-4 lg:col-span-5">
+          <span className="mr-1 flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+            <span>Pipeline</span>
+            <InfoTooltip
+              label="Pipeline Stages"
+              text="Shows how many leads sit in each sales & unlock stage, from New capture through Converted."
+            />
+          </span>
+          <span className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs text-slate-700">
+            <span>New</span>
+            <span className="font-mono-num font-semibold text-[#0F172A]">
+              {formatNumber(stageCounts.new)}
+            </span>
+          </span>
+          <span className="inline-flex items-center gap-1.5 rounded-md border border-violet-200 bg-violet-50 px-2.5 py-1 text-xs text-violet-700">
+            <span>Call Booked</span>
+            <span className="font-mono-num font-semibold">
+              {formatNumber(stageCounts.callBooked)}
+            </span>
+          </span>
+          <span className="inline-flex items-center gap-1.5 rounded-md border border-sky-200 bg-sky-50 px-2.5 py-1 text-xs text-sky-700">
+            <span>Unlocked</span>
+            <span className="font-mono-num font-semibold">
+              {formatNumber(stageCounts.unlocked)}
+            </span>
+          </span>
+          <span className="inline-flex items-center gap-1.5 rounded-md border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs text-emerald-700">
+            <span>Converted</span>
+            <span className="font-mono-num font-semibold">
+              {formatNumber(stageCounts.converted)}
+            </span>
+          </span>
+        </Surface>
+      </div>
+
+      {/* Funnel + Daily Trend */}
+      <div className="grid gap-4 xl:grid-cols-12">
+        <div className="xl:col-span-5">
+          <TrafficFunnelDiagram
+            loading={loading}
+            funnelData={mappedFunnel}
+            liveByStep={stepFunnel}
+          />
+        </div>
+        <div className="xl:col-span-7">
+          <CostTrendChart
+            loading={loading}
+            data={chartSeries}
+            range={range}
+            onRangeChange={setRange}
+          />
+        </div>
+      </div>
+
+      {/* Model Spend & Pipeline Stage Donuts */}
+      <ModelBreakdownDonut
+        loading={loading}
+        modelSpend={modelSpend}
+        bottleneckSplit={bottleneckSplit}
+      />
+
+      {/* UTM Attribution & Missing Skills Heatmap */}
+      <div className="grid gap-4 lg:grid-cols-2">
+        <AttributionChart loading={loading} data={attribution} />
+        <SkillGapHeatmap
+          loading={loading}
+          data={skillGaps}
+          selectedRole={skillRole}
+          onRoleChange={setSkillRole}
+        />
+      </div>
+
+      {/* Ghost Leads Monitor */}
+      <div id="ghost-leads-section">
+        <GhostLeadsTable loading={loading} leads={ghostLeads} />
+      </div>
+    </div>
+  );
+}

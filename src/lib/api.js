@@ -1,0 +1,332 @@
+const TOKEN_KEY = 'cgps_admin_token';
+const BASE_URL_KEY = 'cgps_api_base_url';
+
+export const PRESET_BACKENDS = [
+  { label: 'Localhost (:5000)', url: 'http://localhost:5000' },
+  { label: 'Render Production', url: 'https://carrer-gps-asess.onrender.com' },
+];
+
+export const DEFAULT_API_BASE_URL =
+  import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000';
+
+export function getApiBaseUrl() {
+  return (localStorage.getItem(BASE_URL_KEY) || DEFAULT_API_BASE_URL).replace(
+    /\/+$/,
+    ''
+  );
+}
+
+export function setApiBaseUrl(url) {
+  if (!url) {
+    localStorage.removeItem(BASE_URL_KEY);
+  } else {
+    localStorage.setItem(BASE_URL_KEY, url.trim().replace(/\/+$/, ''));
+  }
+}
+
+export function getAuthToken() {
+  const token = localStorage.getItem(TOKEN_KEY) || '';
+  if (!token) return '';
+  // Validate HMAC token expiry client-side if formatted as base64url(payload).sig
+  try {
+    const [body] = token.split('.');
+    if (body) {
+      const padded = body.replace(/-/g, '+').replace(/_/g, '/');
+      const json = JSON.parse(atob(padded));
+      if (json?.exp && json.exp < Date.now()) {
+        localStorage.removeItem(TOKEN_KEY);
+        return '';
+      }
+    }
+  } catch {
+    // Non-standard token format; let backend verify
+  }
+  return token;
+}
+
+export function setAuthToken(token) {
+  if (token) {
+    localStorage.setItem(TOKEN_KEY, token);
+  } else {
+    localStorage.removeItem(TOKEN_KEY);
+  }
+}
+
+export function clearAuthToken() {
+  localStorage.removeItem(TOKEN_KEY);
+}
+
+function buildQuery(params = {}) {
+  const search = new URLSearchParams();
+  Object.entries(params).forEach(([k, v]) => {
+    if (v !== undefined && v !== null && v !== '') {
+      search.set(k, String(v));
+    }
+  });
+  const str = search.toString();
+  return str ? `?${str}` : '';
+}
+
+function emitApiError(detail) {
+  window.dispatchEvent(new CustomEvent('cgps:api-error', { detail }));
+}
+
+export function clearGlobalApiError() {
+  window.dispatchEvent(new CustomEvent('cgps:api-clear'));
+}
+
+async function request(path, options = {}) {
+  const token = getAuthToken();
+  const baseUrl = getApiBaseUrl();
+  const method = (options.method || 'GET').toUpperCase();
+  const fullUrl = `${baseUrl}${path}`;
+
+  const headers = {
+    ...(options.body && !(options.body instanceof FormData)
+      ? { 'Content-Type': 'application/json' }
+      : {}),
+    ...(token
+      ? {
+          Authorization: `Bearer ${token}`,
+          'x-admin-token': token,
+        }
+      : {}),
+    ...(options.headers || {}),
+  };
+
+  let res;
+  try {
+    res = await fetch(fullUrl, {
+      ...options,
+      headers,
+    });
+  } catch (networkErr) {
+    const message = `Backend unreachable / CORS blocked on ${baseUrl} (${networkErr?.message || 'NetworkError'})`;
+    const err = new Error(message);
+    err.status = 0;
+    err.url = fullUrl;
+    err.endpoint = `${method} ${path}`;
+    err.isNetworkError = true;
+    emitApiError({
+      status: 0,
+      url: fullUrl,
+      endpoint: `${method} ${path}`,
+      message,
+      isNetworkError: true,
+    });
+    throw err;
+  }
+
+  if (res.status === 401 || res.status === 403) {
+    clearAuthToken();
+    const message =
+      res.status === 401
+        ? 'Session expired or invalid admin credentials (HTTP 401).'
+        : 'Admin access forbidden (HTTP 403).';
+    if (window.location.pathname !== '/login') {
+      window.location.href = '/login?reason=expired';
+    }
+    const err = new Error(message);
+    err.status = res.status;
+    err.url = fullUrl;
+    err.endpoint = `${method} ${path}`;
+    throw err;
+  }
+
+  if (options.responseType === 'blob') {
+    if (!res.ok) {
+      const errText = await res.text().catch(() => res.statusText);
+      const message = errText || `Download failed (HTTP ${res.status})`;
+      const err = new Error(message);
+      err.status = res.status;
+      err.url = fullUrl;
+      err.endpoint = `${method} ${path}`;
+      emitApiError({
+        status: res.status,
+        url: fullUrl,
+        endpoint: `${method} ${path}`,
+        message,
+      });
+      throw err;
+    }
+    const blob = await res.blob();
+    const disposition = res.headers.get('content-disposition') || '';
+    const match = disposition.match(
+      /filename\*?=(?:UTF-8'')?["']?([^"';]+)["']?/i
+    );
+    return { blob, filename: match ? decodeURIComponent(match[1]) : null };
+  }
+
+  const text = await res.text();
+  let data = null;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    data = { raw: text };
+  }
+
+  if (!res.ok) {
+    const message =
+      data?.message || data?.error || `HTTP ${res.status} on ${method} ${path}`;
+    const err = new Error(message);
+    err.status = res.status;
+    err.url = fullUrl;
+    err.endpoint = `${method} ${path}`;
+    err.data = data;
+    emitApiError({
+      status: res.status,
+      url: fullUrl,
+      endpoint: `${method} ${path}`,
+      message,
+    });
+    throw err;
+  }
+
+  return data;
+}
+
+export function triggerBlobDownload(blob, fallbackName) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fallbackName;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export const api = {
+  // Auth
+  login: (credentials) =>
+    request('/api/admin/login', {
+      method: 'POST',
+      body: JSON.stringify(credentials),
+    }),
+
+  // Health
+  getHealth: () => request('/api/admin/health'),
+
+  // Overview & Live Traffic (exact route: /api/admin/analytics/overview)
+  getAnalyticsOverview: () => request('/api/admin/analytics/overview'),
+  getAnalyticsAttribution: () => request('/api/admin/analytics/attribution'),
+  getAnalyticsSkillGaps: (params) =>
+    request(`/api/admin/analytics/skill-gaps${buildQuery(params)}`),
+  getStats: () => request('/api/admin/stats'),
+
+  // Telemetry
+  getOpenRouterBalance: () =>
+    request('/api/admin/telemetry/openrouter-balance'),
+  getOpenRouterModels: () =>
+    request('/api/admin/telemetry/openrouter-models'),
+  getLlmCallsAndQuotas: (params) =>
+    request(`/api/admin/telemetry/llm-calls-and-quotas${buildQuery(params)}`),
+  getFallbacksAndErrors: (params) =>
+    request(`/api/admin/telemetry/fallbacks-and-errors${buildQuery(params)}`),
+  purgeCooldowns: () =>
+    request('/api/admin/telemetry/purge-cooldowns', { method: 'POST' }),
+  pingJev: () =>
+    request('/api/admin/telemetry/ping-jev', { method: 'POST' }),
+
+  // Settings & Teaser Mode
+  getSettings: () => request('/api/admin/settings'),
+  updateSettings: (payload) =>
+    request('/api/admin/settings', {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+
+  // System Storage & Maintenance
+  getSystemStorage: () => request('/api/admin/system/storage'),
+  cleanupOldSessions: () =>
+    request('/api/admin/system/cleanup-sessions', { method: 'POST' }),
+
+  // Candidates, Leads & Dual DOCX
+  getLeads: (params) => request(`/api/admin/leads${buildQuery(params)}`),
+  getLeadsStats: () => request('/api/admin/leads/stats'),
+  exportLeadsCsv: async (params) => {
+    const { blob, filename } = await request(
+      `/api/admin/leads/export.csv${buildQuery(params)}`,
+      { responseType: 'blob' }
+    );
+    triggerBlobDownload(blob, filename || 'crafture-leads.csv');
+  },
+  getLeadDossier: (id) => request(`/api/admin/leads/${id}/dossier`),
+  updateLead: (id, payload) =>
+    request(`/api/admin/leads/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+  overrideBullet: (id, payload) =>
+    request(`/api/admin/leads/${id}/override-bullet`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  unlockLead: (id) =>
+    request(`/api/admin/leads/${id}/unlock`, { method: 'POST' }),
+  deliverLead: (id, payload) =>
+    request(`/api/admin/leads/${id}/deliver`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  downloadResumeDocx: async (
+    userId,
+    version = 'updated',
+    candidateName = 'candidate'
+  ) => {
+    const { blob, filename } = await request(
+      `/api/admin/users/${userId}/resume?version=${encodeURIComponent(version)}`,
+      { responseType: 'blob' }
+    );
+    const safeName = String(candidateName || 'candidate')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-');
+    triggerBlobDownload(
+      blob,
+      filename || `${safeName}-${version}-resume.docx`
+    );
+  },
+  getUserReport: (userId) => request(`/api/admin/users/${userId}/report`),
+
+  // Market Engine & Library
+  getEngineConfig: () => request('/api/admin/engine/config'),
+  updateEngineConfig: (payload) =>
+    request('/api/admin/engine/config', {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+  getEngineKeys: () => request('/api/admin/engine/keys'),
+  toggleEngineKey: (payload) =>
+    request('/api/admin/engine/keys/toggle', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  createEngineRole: (payload) =>
+    request('/api/admin/engine/roles', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  scrapeBucket: (bucketKey) =>
+    request(`/api/admin/engine/scrape/${encodeURIComponent(bucketKey)}`, {
+      method: 'POST',
+    }),
+  getMarketLibrary: (subPath = '') =>
+    request(`/api/admin/market-library${subPath}`),
+
+  // Self-Learning & Knowledge Base
+  getLearningInsights: () => request('/api/admin/learning/insights'),
+  getKnowledgeBase: (params) =>
+    request(`/api/admin/knowledge-base${buildQuery(params)}`),
+  createKnowledgeEntry: (payload) =>
+    request('/api/admin/knowledge-base', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  updateKnowledgeEntry: (id, payload) =>
+    request(`/api/admin/knowledge-base/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+  deleteKnowledgeEntry: (id) =>
+    request(`/api/admin/knowledge-base/${id}`, { method: 'DELETE' }),
+};

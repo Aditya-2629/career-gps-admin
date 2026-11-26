@@ -1,0 +1,563 @@
+import React, { useEffect, useState, useCallback, useMemo } from 'react';
+import {
+  ResponsiveContainer,
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+} from 'recharts';
+import {
+  Wallet,
+  Zap,
+  ShieldAlert,
+  RefreshCw,
+  Trash2,
+  Radio,
+  Cpu,
+} from 'lucide-react';
+import { api } from '../lib/api';
+import {
+  formatInr,
+  formatNumber,
+  formatRelativeTime,
+  formatUsd,
+} from '../lib/format';
+import {
+  SectionHeader,
+  Surface,
+  Badge,
+  Button,
+  Skeleton,
+  EmptyState,
+  ErrorBanner,
+} from '../components/ui/Primitives';
+import InfoTooltip from '../components/ui/InfoTooltip';
+import KeyPoolMatrix from '../components/telemetry/KeyPoolMatrix';
+import ModelSwitcherCard, {
+  PIPELINE_TASKS,
+  computeTaskCostUsd,
+} from '../components/telemetry/ModelSwitcherCard';
+
+export default function TelemetryPage() {
+  const [estMonthlyLeads, setEstMonthlyLeads] = useState(250);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [actionMsg, setActionMsg] = useState('');
+  const [purging, setPurging] = useState(false);
+  const [pinging, setPinging] = useState(false);
+
+  const [balance, setBalance] = useState(null);
+  const [quotas, setQuotas] = useState(null);
+  const [fallbacks, setFallbacks] = useState(null);
+  const [keyPools, setKeyPools] = useState(null);
+  const [orModels, setOrModels] = useState([]);
+  const [engineConfig, setEngineConfig] = useState(null);
+
+  // Live Task -> Model switcher state
+  const [savedTaskModels, setSavedTaskModels] = useState({});
+  const [draftTaskModels, setDraftTaskModels] = useState({});
+  const [savingModels, setSavingModels] = useState(false);
+  const [modelsSavedNotice, setModelsSavedNotice] = useState('');
+
+  const loadTelemetry = useCallback(async () => {
+    setError('');
+    try {
+      const [balRes, qRes, fbRes, keysRes, modRes, cfgRes] =
+        await Promise.allSettled([
+          api.getOpenRouterBalance(),
+          api.getLlmCallsAndQuotas(),
+          api.getFallbacksAndErrors(),
+          api.getEngineKeys(),
+          api.getOpenRouterModels(),
+          api.getEngineConfig(),
+        ]);
+
+      if (balRes.status === 'fulfilled') setBalance(balRes.value);
+      if (qRes.status === 'fulfilled') setQuotas(qRes.value);
+      if (fbRes.status === 'fulfilled') setFallbacks(fbRes.value);
+      if (keysRes.status === 'fulfilled') {
+        setKeyPools(keysRes.value?.pools || keysRes.value);
+      }
+      if (modRes.status === 'fulfilled') {
+        const list = modRes.value?.models || modRes.value?.data || [];
+        setOrModels(Array.isArray(list) ? list : []);
+      }
+      if (cfgRes.status === 'fulfilled') {
+        const cfg = cfgRes.value || {};
+        setEngineConfig(cfg);
+        const tm = cfg.taskModels || {};
+        setSavedTaskModels(tm);
+        setDraftTaskModels((prev) =>
+          Object.keys(prev).length > 0 ? prev : tm
+        );
+      }
+
+      if (
+        balRes.status === 'rejected' &&
+        qRes.status === 'rejected' &&
+        fbRes.status === 'rejected'
+      ) {
+        setError(
+          balRes.reason?.message || 'Failed to reach telemetry endpoints.'
+        );
+      }
+    } catch (err) {
+      setError(err.message || 'Failed to load telemetry.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadTelemetry();
+    const onRefresh = () => loadTelemetry();
+    window.addEventListener('cgps:refresh', onRefresh);
+    return () => window.removeEventListener('cgps:refresh', onRefresh);
+  }, [loadTelemetry]);
+
+  async function handleSaveModels() {
+    setSavingModels(true);
+    setError('');
+    setModelsSavedNotice('');
+    try {
+      await api.updateEngineConfig({ taskModels: draftTaskModels });
+      setSavedTaskModels({ ...draftTaskModels });
+      setModelsSavedNotice('Pipeline models updated');
+      setTimeout(() => setModelsSavedNotice(''), 2500);
+    } catch (err) {
+      setError(err.message || 'Failed to save task models.');
+    } finally {
+      setSavingModels(false);
+    }
+  }
+
+  async function handlePurgeCooldowns() {
+    setPurging(true);
+    setActionMsg('');
+    setError('');
+    try {
+      const res = await api.purgeCooldowns();
+      setActionMsg(res?.message || 'Provider cooldowns purged.');
+      await loadTelemetry();
+    } catch (err) {
+      setError(err.message || 'Failed to purge cooldowns.');
+    } finally {
+      setPurging(false);
+    }
+  }
+
+  async function handlePingJev() {
+    setPinging(true);
+    setActionMsg('');
+    setError('');
+    try {
+      const res = await api.pingJev();
+      setActionMsg(
+        res?.message || `Jev gateway responded (${res?.latencyMs ?? 'OK'} ms).`
+      );
+      await loadTelemetry();
+    } catch (err) {
+      setError(err.message || 'Jev ping failed.');
+    } finally {
+      setPinging(false);
+    }
+  }
+
+  // OpenRouter live balance
+  const remainingUsd =
+    balance?.limitRemaining ??
+    balance?.remainingUsd ??
+    (balance?.limit != null && balance?.usage != null
+      ? Number(balance.limit) - Number(balance.usage)
+      : 0);
+
+  const summary = quotas?.summary || {};
+  const recentCalls = quotas?.detailedCalls || [];
+  const totalCalls = summary.totalCallsLogged ?? recentCalls.length ?? 0;
+
+  // Dynamic OpenRouter cost per candidate across all active tasks
+  const modelsById = useMemo(
+    () => new Map(orModels.map((m) => [m.id, m])),
+    [orModels]
+  );
+
+  const estCostPerCandidateUsd = useMemo(() => {
+    let sum = 0;
+    for (const task of PIPELINE_TASKS) {
+      const modelId = draftTaskModels[task.key] || savedTaskModels[task.key];
+      sum += computeTaskCostUsd(task, modelId, modelsById);
+    }
+    return sum;
+  }, [draftTaskModels, savedTaskModels, modelsById]);
+
+  const runwayCandidates =
+    remainingUsd > 0 && estCostPerCandidateUsd > 0
+      ? Math.floor(remainingUsd / estCostPerCandidateUsd)
+      : null;
+
+  const estMonthlyUsd = estMonthlyLeads * estCostPerCandidateUsd;
+
+  // Real configured routing from /api/admin/engine/config
+  const routing = engineConfig?.routing || {};
+  const configuredRoutes = [
+    {
+      id: 'primary_fallback',
+      from: routing.primaryModel || 'Not configured',
+      to: routing.fallbackModel || 'Not configured',
+      label: 'Global Primary → Fallback Route',
+      status: routing.primaryModel ? 'ACTIVE' : 'UNSET',
+    },
+    ...PIPELINE_TASKS.map((t) => ({
+      id: t.key,
+      from: draftTaskModels[t.key] || savedTaskModels[t.key] || 'Default',
+      to: routing.fallbackModel || 'openai/gpt-oss-120b',
+      label: t.label,
+      status: 'ACTIVE',
+    })),
+  ];
+
+  // Aggregate avg latency by model from detailedCalls
+  const latencyMap = new Map();
+  recentCalls.forEach((c) => {
+    const entry = latencyMap.get(c.model) || { total: 0, count: 0 };
+    entry.total += Number(c.latencyMs || 0);
+    entry.count += 1;
+    latencyMap.set(c.model, entry);
+  });
+  const latencyChart = Array.from(latencyMap.entries()).map(([model, v]) => ({
+    model,
+    latencyMs: Math.round(v.total / (v.count || 1)),
+  }));
+
+  return (
+    <div className="space-y-5">
+      <SectionHeader
+        title="Cost & LLM Telemetry"
+        subtitle="OpenRouter credit balance (₹94/USD), live task-to-model switcher, latency & call logs"
+        actions={
+          <>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={handlePurgeCooldowns}
+              disabled={purging}
+            >
+              <Trash2 className="h-3.5 w-3.5 text-rose-500" />
+              {purging ? 'Purging…' : 'Purge Cooldowns'}
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={handlePingJev}
+              disabled={pinging}
+            >
+              <Radio className="h-3.5 w-3.5" />
+              {pinging ? 'Pinging…' : 'Ping Jev'}
+            </Button>
+          </>
+        }
+      />
+
+      <ErrorBanner error={error} onRetry={loadTelemetry} />
+
+      {actionMsg && (
+        <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs text-emerald-800">
+          {actionMsg}
+        </div>
+      )}
+
+      {/* Top Cards */}
+      <div className="grid gap-4 md:grid-cols-3">
+        <Surface className="p-5">
+          {loading ? (
+            <Skeleton className="h-24 w-full" />
+          ) : (
+            <>
+              <div className="flex items-center justify-between">
+                <span className="flex items-center gap-1 text-xs font-medium text-slate-500">
+                  <span>OpenRouter Balance &amp; Runway</span>
+                  <InfoTooltip
+                    label="OpenRouter Runway"
+                    text="Live account credits divided by live estimated OpenRouter cost per candidate across all active tasks."
+                  />
+                </span>
+                <Wallet className="h-4 w-4 text-[#6366F1]" />
+              </div>
+              <div className="font-mono-num mt-2 text-2xl font-semibold text-[#0F172A]">
+                {formatUsd(remainingUsd, 2)}
+              </div>
+              <div className="font-mono-num mt-1 text-xs text-slate-500">
+                {formatInr(remainingUsd, 0)} remaining ·{' '}
+                {runwayCandidates !== null
+                  ? `~${formatNumber(runwayCandidates)} candidates runway`
+                  : '— runway'}
+              </div>
+              <div className="font-mono-num mt-1 text-[11px] text-indigo-600">
+                Est. Cost / Candidate: {formatUsd(estCostPerCandidateUsd, 4)} (
+                {formatInr(estCostPerCandidateUsd, 2)})
+              </div>
+              <div className="mt-3 border-t border-slate-100 pt-2.5">
+                <div className="flex items-center justify-between text-[11px] text-slate-600">
+                  <span>Estimator ({formatNumber(estMonthlyLeads)}/mo)</span>
+                  <span className="font-mono-num font-semibold text-[#0F172A]">
+                    {formatUsd(estMonthlyUsd, 2)} /{' '}
+                    {formatInr(estMonthlyUsd, 0)}
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={50}
+                  max={2000}
+                  step={50}
+                  value={estMonthlyLeads}
+                  onChange={(e) => setEstMonthlyLeads(Number(e.target.value))}
+                  className="mt-1.5 w-full accent-[#6366F1]"
+                />
+              </div>
+            </>
+          )}
+        </Surface>
+
+        <Surface className="p-5">
+          {loading ? (
+            <Skeleton className="h-20 w-full" />
+          ) : (
+            <>
+              <div className="flex items-center justify-between">
+                <span className="flex items-center gap-1 text-xs font-medium text-slate-500">
+                  <span>Total LLM Calls Logged</span>
+                  <InfoTooltip
+                    label="P50 / P95 Latency"
+                    text="P50 is the median AI response time; P95 is the slowest 5% tail latency."
+                  />
+                </span>
+                <Zap className="h-4 w-4 text-[#10B981]" />
+              </div>
+              <div className="font-mono-num mt-2 text-2xl font-semibold text-[#0F172A]">
+                {formatNumber(totalCalls)}
+              </div>
+              <div className="font-mono-num mt-1 text-xs text-slate-500">
+                P50: {totalCalls > 0 ? summary.p50LatencySec || '—' : '—'} ·
+                P95: {totalCalls > 0 ? summary.p95LatencySec || '—' : '—'}
+              </div>
+            </>
+          )}
+        </Surface>
+
+        <Surface className="p-5">
+          {loading ? (
+            <Skeleton className="h-20 w-full" />
+          ) : (
+            <>
+              <div className="flex items-center justify-between">
+                <span className="flex items-center gap-1 text-xs font-medium text-slate-500">
+                  <span>Failed / Retried Runs (30d)</span>
+                  <InfoTooltip
+                    label="Fallback Routing"
+                    text="Automatic failover to backup AI models when a primary provider hits rate limits."
+                  />
+                </span>
+                <ShieldAlert className="h-4 w-4 text-[#F43F5E]" />
+              </div>
+              <div className="font-mono-num mt-2 text-2xl font-semibold text-[#0F172A]">
+                {formatNumber(fallbacks?.totalFailedRuns ?? 0)}
+              </div>
+              <div className="font-mono-num mt-1 text-xs text-slate-500">
+                Out of {formatNumber(fallbacks?.totalRunsCount ?? 0)} total runs
+              </div>
+            </>
+          )}
+        </Surface>
+      </div>
+
+      {/* Active AI Pipeline & Model Switcher */}
+      <ModelSwitcherCard
+        models={orModels}
+        savedTaskModels={savedTaskModels}
+        draftTaskModels={draftTaskModels}
+        onChangeModel={(taskKey, modelId) =>
+          setDraftTaskModels((prev) => ({ ...prev, [taskKey]: modelId }))
+        }
+        onSave={handleSaveModels}
+        saving={savingModels}
+        savedNotice={modelsSavedNotice}
+        loading={loading}
+      />
+
+      {/* Configured Routing + Latency Chart */}
+      <div className="grid gap-4 lg:grid-cols-12">
+        <Surface className="p-5 lg:col-span-5">
+          <h2 className="text-sm font-semibold text-[#0F172A]">
+            Configured Primary → Fallback Routing
+          </h2>
+          <p className="mb-3 text-xs text-slate-500">
+            Live task-to-model assignments from /api/admin/engine/config
+          </p>
+
+          {loading ? (
+            <Skeleton className="h-48 w-full" />
+          ) : (
+            <div className="space-y-2">
+              {configuredRoutes.map((r) => (
+                <div
+                  key={r.id}
+                  className="rounded-lg border border-[#E2E8F0] px-3.5 py-2"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-[#0F172A]">
+                      {r.label}
+                    </span>
+                    <Badge tone="emerald">{r.status}</Badge>
+                  </div>
+                  <div className="font-mono-num mt-1 truncate text-[11px] text-slate-500">
+                    {r.from} → {r.to}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </Surface>
+
+        <Surface className="p-5 lg:col-span-7">
+          <h2 className="text-sm font-semibold text-[#0F172A]">
+            Average Model Latency
+          </h2>
+          <p className="mb-3 text-xs text-slate-500">
+            Response latency (ms) by model across recent calls
+          </p>
+          {loading ? (
+            <Skeleton className="h-52 w-full" />
+          ) : latencyChart.length > 0 ? (
+            <div className="h-[220px] w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart
+                  data={latencyChart}
+                  margin={{ top: 8, right: 8, left: -12, bottom: 0 }}
+                >
+                  <CartesianGrid
+                    strokeDasharray="3 3"
+                    vertical={false}
+                    stroke="#E2E8F0"
+                  />
+                  <XAxis
+                    dataKey="model"
+                    tick={{ fontSize: 11, fill: '#64748B' }}
+                    axisLine={{ stroke: '#E2E8F0' }}
+                    tickLine={false}
+                  />
+                  <YAxis
+                    tick={{ fontSize: 11, fill: '#64748B' }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <Tooltip
+                    contentStyle={{
+                      backgroundColor: '#0F172A',
+                      borderColor: '#334155',
+                      borderRadius: '8px',
+                      color: '#fff',
+                      fontSize: '12px',
+                    }}
+                  />
+                  <Bar
+                    dataKey="latencyMs"
+                    name="Avg Latency (ms)"
+                    fill="#6366F1"
+                    radius={[4, 4, 0, 0]}
+                    barSize={28}
+                  />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          ) : (
+            <EmptyState
+              icon={RefreshCw}
+              title="No latency metrics yet"
+              description="Model latency bars will render once calls are recorded."
+            />
+          )}
+        </Surface>
+      </div>
+
+      {/* API Key Pool & Round-Robin Matrix */}
+      <KeyPoolMatrix
+        pools={keyPools}
+        loading={loading}
+        onRefresh={loadTelemetry}
+      />
+
+      {/* Recent LLM Calls Table */}
+      <Surface className="overflow-hidden">
+        <div className="border-b border-[#E2E8F0] px-5 py-3.5">
+          <h2 className="text-sm font-semibold text-[#0F172A]">
+            Recent LLM Call Log
+          </h2>
+        </div>
+        {loading ? (
+          <div className="space-y-2 p-5">
+            {Array.from({ length: 5 }).map((_, i) => (
+              <Skeleton key={i} className="h-9 w-full" />
+            ))}
+          </div>
+        ) : recentCalls.length === 0 ? (
+          <EmptyState
+            icon={Cpu}
+            title="No recent LLM calls"
+            description="Recent OpenRouter and gateway invocations will stream here."
+          />
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="border-b border-[#E2E8F0] bg-[#F8FAFC] text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                <tr>
+                  <th className="px-4 py-2.5">Stage</th>
+                  <th className="px-4 py-2.5">Model</th>
+                  <th className="px-4 py-2.5">Tokens</th>
+                  <th className="px-4 py-2.5">Latency</th>
+                  <th className="px-4 py-2.5">Cost (USD / ₹)</th>
+                  <th className="px-4 py-2.5">Status</th>
+                  <th className="px-4 py-2.5 text-right">Time</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#E2E8F0]">
+                {recentCalls.slice(0, 50).map((c, idx) => {
+                  const cost = Number(c.costUsd ?? 0);
+                  const ok = c.status !== 'AGENT_FAILED' && c.status !== 'error';
+                  return (
+                    <tr key={c.id || idx} className="hover:bg-slate-50/70">
+                      <td className="px-4 py-2.5 font-medium text-[#0F172A]">
+                        {c.stage || c.agent || 'LLM Call'}
+                      </td>
+                      <td className="font-mono-num px-4 py-2.5 text-slate-700">
+                        {c.model || '—'}
+                      </td>
+                      <td className="font-mono-num px-4 py-2.5 text-slate-600">
+                        {formatNumber(c.totalTokens ?? 0)}
+                      </td>
+                      <td className="font-mono-num px-4 py-2.5 text-slate-600">
+                        {c.latencyMs != null ? `${c.latencyMs}ms` : '—'}
+                      </td>
+                      <td className="font-mono-num px-4 py-2.5 text-slate-700">
+                        {formatUsd(cost, 4)} ({formatInr(cost, 2)})
+                      </td>
+                      <td className="px-4 py-2.5">
+                        <Badge tone={ok ? 'emerald' : 'rose'}>
+                          {c.status || 'SUCCESS'}
+                        </Badge>
+                      </td>
+                      <td className="font-mono-num px-4 py-2.5 text-right text-[11px] text-slate-500">
+                        {formatRelativeTime(c.timestamp)}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Surface>
+    </div>
+  );
+}
