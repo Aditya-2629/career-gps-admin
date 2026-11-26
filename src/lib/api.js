@@ -209,6 +209,18 @@ export const api = {
 
   // Overview & Live Traffic (exact route: /api/admin/analytics/overview)
   getAnalyticsOverview: () => request('/api/admin/analytics/overview'),
+  getPosthogAnalytics: () => request('/api/admin/analytics/posthog'),
+  deleteGhostLead: (sessionId) =>
+    request(`/api/admin/analytics/ghost-leads/${encodeURIComponent(sessionId)}`, {
+      method: 'DELETE',
+    }),
+  exportGhostLeadsCsv: async () => {
+    const { blob, filename } = await request(
+      '/api/admin/analytics/ghost-leads/export.csv',
+      { responseType: 'blob' }
+    );
+    triggerBlobDownload(blob, filename || 'ghost-leads.csv');
+  },
   getAnalyticsAttribution: () => request('/api/admin/analytics/attribution'),
   getAnalyticsSkillGaps: (params) =>
     request(`/api/admin/analytics/skill-gaps${buildQuery(params)}`),
@@ -264,6 +276,8 @@ export const api = {
     }),
   unlockLead: (id) =>
     request(`/api/admin/leads/${id}/unlock`, { method: 'POST' }),
+  deleteLead: (id) =>
+    request(`/api/admin/users/${id}`, { method: 'DELETE' }),
   deliverLead: (id, payload) =>
     request(`/api/admin/leads/${id}/deliver`, {
       method: 'POST',
@@ -296,6 +310,21 @@ export const api = {
       body: JSON.stringify(payload),
     }),
   getEngineKeys: () => request('/api/admin/engine/keys'),
+  addEngineKey: (payload) =>
+    request('/api/admin/engine/keys', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  testEngineKey: (payload) =>
+    request('/api/admin/engine/keys/test', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  deleteEngineKey: (payload) =>
+    request('/api/admin/engine/keys', {
+      method: 'DELETE',
+      body: JSON.stringify(payload),
+    }),
   toggleEngineKey: (payload) =>
     request('/api/admin/engine/keys/toggle', {
       method: 'POST',
@@ -312,6 +341,32 @@ export const api = {
     }),
   getMarketLibrary: (subPath = '') =>
     request(`/api/admin/market-library${subPath}`),
+  createMarketBucket: (payload) =>
+    request('/api/admin/market-library/create-specialized', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  deleteMarketBucket: (bucketKey) =>
+    request(`/api/admin/market-library/${encodeURIComponent(bucketKey)}`, {
+      method: 'DELETE',
+    }),
+  getBucketSkills: (bucketKey) =>
+    request(`/api/admin/market-library/${encodeURIComponent(bucketKey)}/skills`),
+  upsertBucketSkill: (bucketKey, payload) =>
+    request(`/api/admin/market-library/${encodeURIComponent(bucketKey)}/skills`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  deleteBucketSkill: (bucketKey, skillName) =>
+    request(
+      `/api/admin/market-library/${encodeURIComponent(bucketKey)}/skills/${encodeURIComponent(skillName)}`,
+      { method: 'DELETE' }
+    ),
+  deleteBucketJd: (bucketKey, jdId) =>
+    request(
+      `/api/admin/market-library/${encodeURIComponent(bucketKey)}/jds/${encodeURIComponent(jdId)}`,
+      { method: 'DELETE' }
+    ),
 
   // Self-Learning & Knowledge Base
   getLearningInsights: () => request('/api/admin/learning/insights'),

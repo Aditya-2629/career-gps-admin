@@ -11,6 +11,8 @@ import {
   ArrowRight,
   CalendarClock,
   UserX,
+  ExternalLink,
+  CheckCircle2,
 } from 'lucide-react';
 import { api } from '../lib/api';
 import {
@@ -22,6 +24,7 @@ import {
 import {
   SectionHeader,
   Surface,
+  Badge,
   Skeleton,
   ErrorBanner,
 } from '../components/ui/Primitives';
@@ -32,6 +35,10 @@ import ModelBreakdownDonut from '../components/charts/ModelBreakdownDonut';
 import AttributionChart from '../components/charts/AttributionChart';
 import SkillGapHeatmap from '../components/charts/SkillGapHeatmap';
 import GhostLeadsTable from '../components/live/GhostLeadsTable';
+import {
+  PIPELINE_TASKS,
+  computeTaskCostUsd,
+} from '../components/telemetry/ModelSwitcherCard';
 
 function KpiItem({
   label,
@@ -88,6 +95,9 @@ export default function OverviewPage() {
   const [attribution, setAttribution] = useState([]);
   const [skillGaps, setSkillGaps] = useState([]);
   const [skillRole, setSkillRole] = useState('');
+  const [orModels, setOrModels] = useState([]);
+  const [taskModels, setTaskModels] = useState({});
+  const [posthog, setPosthog] = useState(null);
 
   // Monthly budget estimator slider (50 to 2,000 leads/month)
   const [estMonthlyLeads, setEstMonthlyLeads] = useState(250);
@@ -104,6 +114,9 @@ export default function OverviewPage() {
         leadsRes,
         attrRes,
         gapsRes,
+        modRes,
+        cfgRes,
+        phRes,
       ] = await Promise.allSettled([
         api.getAnalyticsOverview(),
         api.getStats(),
@@ -113,6 +126,9 @@ export default function OverviewPage() {
         api.getLeads({ limit: 100 }),
         api.getAnalyticsAttribution(),
         api.getAnalyticsSkillGaps(skillRole ? { role: skillRole } : undefined),
+        api.getOpenRouterModels(),
+        api.getEngineConfig(),
+        api.getPosthogAnalytics(),
       ]);
 
       if (ovRes.status === 'fulfilled') setOverview(ovRes.value);
@@ -123,6 +139,16 @@ export default function OverviewPage() {
       if (orRes.status === 'fulfilled') setOrBalance(orRes.value);
       if (leadsRes.status === 'fulfilled') {
         setLeadsList(leadsRes.value?.leads || leadsRes.value?.data || []);
+      }
+      if (modRes.status === 'fulfilled') {
+        const list = modRes.value?.models || modRes.value?.data || [];
+        setOrModels(Array.isArray(list) ? list : []);
+      }
+      if (cfgRes.status === 'fulfilled') {
+        setTaskModels(cfgRes.value?.taskModels || {});
+      }
+      if (phRes.status === 'fulfilled') {
+        setPosthog(phRes.value?.data || phRes.value);
       }
       if (attrRes.status === 'fulfilled') {
         const a =
@@ -192,8 +218,17 @@ export default function OverviewPage() {
     costUsd: Number(spendByDate.get(d.date) ?? 0),
   }));
 
+  const posthogConfigured = Boolean(posthog?.configured);
+  const posthogReplayUrl = posthog?.projectUrl
+    ? `${String(posthog.projectUrl).replace(/\/+$/, '')}/replay`
+    : null;
+
   const todayRow = dailyHistory[dailyHistory.length - 1] || {};
-  const visitsToday = todayRow.totalVisitors ?? stats?.newToday ?? 0;
+  const visitsToday =
+    (posthogConfigured ? posthog?.visitsToday : null) ??
+    todayRow.totalVisitors ??
+    stats?.newToday ??
+    0;
   const completedCount =
     stats?.withReport ?? stats?.totalReports ?? todayRow.completedReports ?? 0;
   const callsBooked = leadStats?.stages?.scheduled ?? 0;
@@ -209,11 +244,13 @@ export default function OverviewPage() {
         ? Math.max(0, ((totalLeads - completedCount) / totalLeads) * 100)
         : 0;
 
+  const orDailyUsd = Number(
+    orBalance?.dailySpend?.todayUsd ?? orBalance?.usageDaily ?? 0
+  );
+  const dbTodayUsd = Number(stats?.todayLlmSpendUsd ?? 0);
+  const quotaTotalUsd = Number(llmQuotas?.summary?.totalSpendUsd ?? 0);
   const todaySpendUsd =
-    orBalance?.dailySpend?.todayUsd ??
-    stats?.todayLlmSpendUsd ??
-    llmQuotas?.summary?.totalSpendUsd ??
-    0;
+    orDailyUsd > 0 ? orDailyUsd : dbTodayUsd > 0 ? dbTodayUsd : quotaTotalUsd;
   const avgCostPerLeadUsd =
     stats?.avgCostPerLeadUsd ??
     llmQuotas?.summary?.avgCostPerRunUsd ??
@@ -227,10 +264,23 @@ export default function OverviewPage() {
     (orBalance?.limit != null && orBalance?.usage != null
       ? Number(orBalance.limit) - Number(orBalance.usage)
       : 0);
+  const modelsById = new Map(orModels.map((m) => [m.id, m]));
+  const livePipelineUnitCost = PIPELINE_TASKS.reduce(
+    (sum, task) =>
+      sum +
+      computeTaskCostUsd(
+        task,
+        taskModels[task.key] || 'google/gemini-2.5-flash-lite',
+        modelsById
+      ),
+    0
+  );
   const effectiveUnitCost =
-    avgCostPerLeadUsd > 0 ? avgCostPerLeadUsd : 0.008;
+    avgCostPerLeadUsd > 0 ? avgCostPerLeadUsd : livePipelineUnitCost;
   const estRunwayCandidates =
-    remainingUsd > 0 ? Math.floor(remainingUsd / effectiveUnitCost) : 0;
+    remainingUsd > 0 && effectiveUnitCost > 0
+      ? Math.floor(remainingUsd / effectiveUnitCost)
+      : 0;
   const estMonthlyUsd = estMonthlyLeads * effectiveUnitCost;
 
   const stageCounts = {
@@ -241,28 +291,45 @@ export default function OverviewPage() {
     converted: leadStats?.stages?.converted ?? 0,
   };
 
-  // Funnel mapping
+  // Funnel mapping (prefer PostHog verified funnel when configured)
   const stepFunnel = overview?.stepFunnel || {};
-  const mappedFunnel = Object.keys(stepFunnel).length
-    ? {
-        landing:
-          stepFunnel.landing ??
-          stepFunnel['0'] ??
-          stepFunnel['1'] ??
-          visitsToday,
-        step1: stepFunnel.step1 ?? stepFunnel.resume ?? stepFunnel['2'] ?? 0,
-        step2: stepFunnel.step2 ?? stepFunnel.linkedin ?? stepFunnel['4'] ?? 0,
-        step3: stepFunnel.step3 ?? stepFunnel.context ?? stepFunnel['6'] ?? 0,
-        report: stepFunnel.report ?? stepFunnel['14'] ?? completedCount,
-        callBooked: callsBooked,
-        unlocked: leadStats?.stages?.converted ?? 0,
-      }
-    : null;
+  const mappedFunnel =
+    posthogConfigured && posthog?.funnel
+      ? posthog.funnel
+      : Object.keys(stepFunnel).length
+        ? {
+            landing:
+              stepFunnel.landing ??
+              stepFunnel['0'] ??
+              stepFunnel['1'] ??
+              visitsToday,
+            step1: stepFunnel.step1 ?? stepFunnel.resume ?? stepFunnel['2'] ?? 0,
+            step2: stepFunnel.step2 ?? stepFunnel.linkedin ?? stepFunnel['4'] ?? 0,
+            step3: stepFunnel.step3 ?? stepFunnel.context ?? stepFunnel['6'] ?? 0,
+            report: stepFunnel.report ?? stepFunnel['14'] ?? completedCount,
+            callBooked: callsBooked,
+            unlocked: leadStats?.stages?.converted ?? 0,
+          }
+        : null;
 
-  const modelSpend = (llmQuotas?.costByModel || []).map((m) => ({
-    name: m.model || 'Unknown',
-    value: Number(m.usd ?? 0),
-  }));
+  const rawModelSource =
+    llmQuotas?.byModel ||
+    llmQuotas?.costByModel ||
+    llmQuotas?.byProvider ||
+    [];
+  const modelSpend = Array.isArray(rawModelSource)
+    ? rawModelSource.map((m) => ({
+        name: m.model || m.provider || m.name || m._id || 'Unknown',
+        value: Number(m.usd ?? m.costUsd ?? m.spendUsd ?? m.totalCost ?? 0),
+      }))
+    : Object.entries(rawModelSource || {}).map(([name, val]) => ({
+        name,
+        value: Number(
+          typeof val === 'object'
+            ? val?.usd ?? val?.costUsd ?? val?.spendUsd ?? 0
+            : val ?? 0
+        ),
+      }));
 
   const bottleneckSplit = leadStats?.stages
     ? Object.entries(leadStats.stages).map(([name, val]) => ({
@@ -307,6 +374,22 @@ export default function OverviewPage() {
       <SectionHeader
         title="Overview & Live Traffic"
         subtitle="Real-time visitor sessions, conversion funnel, ghost leads, and LLM spend"
+        actions={
+          posthogConfigured && posthogReplayUrl ? (
+            <a
+              href={posthogReplayUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 text-xs font-medium text-emerald-800 hover:bg-emerald-100"
+            >
+              <CheckCircle2 className="h-3.5 w-3.5 text-[#10B981]" />
+              Open PostHog Replays
+              <ExternalLink className="h-3 w-3" />
+            </a>
+          ) : (
+            <Badge tone="neutral">Connect PostHog</Badge>
+          )
+        }
       />
 
       <ErrorBanner error={error} onRetry={loadData} />
@@ -376,7 +459,9 @@ export default function OverviewPage() {
           loading={loading}
           label="Visits Today"
           value={formatNumber(visitsToday)}
-          subtext="DailyAnalyticsSummary"
+          subtext={
+            posthogConfigured ? 'PostHog Verified' : 'DailyAnalyticsSummary'
+          }
           icon={Users}
           toneClass="text-[#6366F1]"
         />
@@ -409,7 +494,7 @@ export default function OverviewPage() {
           loading={loading}
           label="Today's LLM Spend"
           value={formatUsd(todaySpendUsd, 3)}
-          subtext={`${formatInr(todaySpendUsd, 1)} · Avg/Lead: ${formatUsd(avgCostPerLeadUsd, 3)} (${formatInr(avgCostPerLeadUsd, 2)})`}
+          subtext={`OR Today: ${formatUsd(orDailyUsd, 3)} | Logged Avg/Lead: ${formatUsd(avgCostPerLeadUsd, 3)} (${formatInr(avgCostPerLeadUsd, 2)})`}
           icon={Coins}
           toneClass="text-[#F59E0B]"
         />
@@ -507,6 +592,11 @@ export default function OverviewPage() {
             loading={loading}
             funnelData={mappedFunnel}
             liveByStep={stepFunnel}
+            badge={
+              posthogConfigured ? (
+                <Badge tone="emerald">PostHog Verified</Badge>
+              ) : null
+            }
           />
         </div>
         <div className="xl:col-span-7">
@@ -539,7 +629,11 @@ export default function OverviewPage() {
 
       {/* Ghost Leads Monitor */}
       <div id="ghost-leads-section">
-        <GhostLeadsTable loading={loading} leads={ghostLeads} />
+        <GhostLeadsTable
+          loading={loading}
+          leads={ghostLeads}
+          onRefresh={loadData}
+        />
       </div>
     </div>
   );

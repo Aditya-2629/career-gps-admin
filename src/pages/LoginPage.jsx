@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
-  Compass,
   Lock,
   Mail,
   Server,
@@ -60,9 +59,11 @@ export default function LoginPage() {
       {/* Left Brand Rail */}
       <div className="hidden w-[400px] shrink-0 flex-col justify-between bg-[#0F172A] p-8 text-slate-200 lg:flex">
         <div className="flex items-center gap-2.5">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#6366F1] text-white">
-            <Compass className="h-4 w-4" />
-          </div>
+          <img
+            src="/crafture-favicon-512.png"
+            alt="Crafture Career GPS"
+            className="h-8 w-8 shrink-0 rounded-lg object-cover"
+          />
           <div>
             <div className="text-sm font-semibold tracking-tight text-white">
               Crafture Career GPS
@@ -93,9 +94,11 @@ export default function LoginPage() {
       <div className="flex flex-1 items-center justify-center p-6">
         <div className="w-full max-w-[400px] rounded-xl border border-[#E2E8F0] bg-white p-7">
           <div className="mb-6 flex items-center gap-2.5 lg:hidden">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#6366F1] text-white">
-              <Compass className="h-4 w-4" />
-            </div>
+            <img
+              src="/crafture-favicon-512.png"
+              alt="Crafture Career GPS"
+              className="h-8 w-8 shrink-0 rounded-lg object-cover"
+            />
             <span className="text-sm font-semibold text-[#0F172A]">
               Crafture Career GPS
             </span>

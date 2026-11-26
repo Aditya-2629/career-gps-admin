@@ -68,10 +68,33 @@ export function getScoreTone(score) {
   return 'rose';
 }
 
-export function normalizeWhatsAppUrl(phone, text = '') {
+export function normalizeWhatsAppUrl(phone, text = '', locationHint = '') {
   if (!phone) return null;
-  const digits = String(phone).replace(/[^\d]/g, '');
+  const raw = String(phone).trim();
+  const hasPlus = raw.startsWith('+');
+  const digits = raw.replace(/[^\d]/g, '');
   if (!digits) return null;
-  const normalized = digits.length === 10 ? `91${digits}` : digits;
+
+  let normalized = digits;
+  if (hasPlus) {
+    normalized = digits;
+  } else if (digits.length >= 11 && digits.length <= 15) {
+    normalized = digits;
+  } else if (digits.length === 10) {
+    const isUsFormat = /^\(\d{3}\)/.test(raw);
+    const isUsLocation =
+      /\b(us|usa|united states|canada|ca)\b/i.test(String(locationHint || '')) ||
+      /,\s*(AL|AK|AZ|AR|CA|CO|CT|DE|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY)\b/.test(
+        String(locationHint || '')
+      );
+    if (isUsFormat || isUsLocation) {
+      normalized = `1${digits}`;
+    } else if (/^[6-9]/.test(digits)) {
+      normalized = `91${digits}`;
+    } else {
+      normalized = `1${digits}`;
+    }
+  }
+
   return `https://wa.me/${normalized}${text ? `?text=${encodeURIComponent(text)}` : ''}`;
 }

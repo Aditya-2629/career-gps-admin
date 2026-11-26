@@ -1,5 +1,5 @@
-import React from 'react';
-import { Cpu, Save, CheckCircle2 } from 'lucide-react';
+import React, { useState, useMemo } from 'react';
+import { Cpu, Save, CheckCircle2, Search } from 'lucide-react';
 import { Surface, Badge, Button, Skeleton } from '../ui/Primitives';
 import { formatUsd, formatInr } from '../../lib/format';
 
@@ -12,11 +12,40 @@ export const PIPELINE_TASKS = [
   { key: 'atlasChatbot', label: 'Atlas Chatbot', avgIn: 2200, avgOut: 600 },
 ];
 
+export const FALLBACK_PRICING_MAP = {
+  'google/gemini-2.5-flash-lite': { promptPricePer1M: 0.1, completionPricePer1M: 0.4 },
+  'google/gemini-2.5-flash': { promptPricePer1M: 0.15, completionPricePer1M: 0.6 },
+  'openai/gpt-oss-120b': { promptPricePer1M: 0.15, completionPricePer1M: 0.6 },
+  'deepseek/deepseek-chat': { promptPricePer1M: 0.14, completionPricePer1M: 0.28 },
+  'meta-llama/llama-3.3-70b-instruct': { promptPricePer1M: 0.13, completionPricePer1M: 0.5 },
+  'openai/gpt-4o-mini': { promptPricePer1M: 0.15, completionPricePer1M: 0.6 },
+  'anthropic/claude-3.5-haiku': { promptPricePer1M: 0.8, completionPricePer1M: 4.0 },
+};
+
+const POPULAR_IDS = new Set(Object.keys(FALLBACK_PRICING_MAP));
+
+export function normalizeModelId(modelId) {
+  return String(modelId || '')
+    .trim()
+    .toLowerCase()
+    .replace(/:free$/, '');
+}
+
+export function findModelPricing(modelId, modelsById) {
+  if (!modelId) return null;
+  const exact = modelsById.get(modelId);
+  if (exact) return exact;
+  const norm = normalizeModelId(modelId);
+  for (const [k, v] of modelsById.entries()) {
+    if (normalizeModelId(k) === norm) return v;
+  }
+  return FALLBACK_PRICING_MAP[modelId] || FALLBACK_PRICING_MAP[norm] || null;
+}
+
 export function computeTaskCostUsd(task, modelId, modelsById) {
-  const m = modelsById.get(modelId);
-  if (!m) return 0;
-  const inPrice = Number(m.promptPricePer1M ?? 0);
-  const outPrice = Number(m.completionPricePer1M ?? 0);
+  const m = findModelPricing(modelId, modelsById);
+  const inPrice = Number(m?.promptPricePer1M ?? 0.1);
+  const outPrice = Number(m?.completionPricePer1M ?? 0.4);
   return (task.avgIn / 1e6) * inPrice + (task.avgOut / 1e6) * outPrice;
 }
 
@@ -30,7 +59,37 @@ export default function ModelSwitcherCard({
   savedNotice = '',
   loading = false,
 }) {
-  const modelsById = new Map(models.map((m) => [m.id, m]));
+  const [modelSearch, setModelSearch] = useState('');
+
+  const mergedModels = useMemo(() => {
+    const byId = new Map();
+    Object.entries(FALLBACK_PRICING_MAP).forEach(([id, p]) => {
+      byId.set(id, { id, name: id, ...p });
+    });
+    models.forEach((m) => {
+      if (m?.id) byId.set(m.id, m);
+    });
+    return Array.from(byId.values());
+  }, [models]);
+
+  const modelsById = useMemo(
+    () => new Map(mergedModels.map((m) => [m.id, m])),
+    [mergedModels]
+  );
+
+  const filteredModels = useMemo(() => {
+    const q = modelSearch.trim().toLowerCase();
+    if (!q) return mergedModels;
+    return mergedModels.filter(
+      (m) =>
+        m.id.toLowerCase().includes(q) ||
+        String(m.name || '').toLowerCase().includes(q)
+    );
+  }, [mergedModels, modelSearch]);
+
+  const popularModels = filteredModels.filter((m) => POPULAR_IDS.has(m.id));
+  const otherModels = filteredModels.filter((m) => !POPULAR_IDS.has(m.id));
+
   const hasChanges = PIPELINE_TASKS.some(
     (t) =>
       draftTaskModels[t.key] &&
@@ -53,7 +112,18 @@ export default function ModelSwitcherCard({
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative">
+            <Search className="pointer-events-none absolute top-2 left-2.5 h-3.5 w-3.5 text-slate-400" />
+            <input
+              type="text"
+              value={modelSearch}
+              onChange={(e) => setModelSearch(e.target.value)}
+              placeholder="Filter models…"
+              className="h-7 w-40 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] pr-2 pl-7 text-[11px] text-[#0F172A] placeholder:text-slate-400 focus:border-[#6366F1] focus:bg-white focus:outline-none"
+            />
+          </div>
+
           {savedNotice && (
             <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700">
               <CheckCircle2 className="h-3.5 w-3.5" />
@@ -86,35 +156,28 @@ export default function ModelSwitcherCard({
               <tr>
                 <th className="px-4 py-2.5">Task Name</th>
                 <th className="px-4 py-2.5">Saved Model</th>
-                <th className="px-4 py-2.5">Live Model Selector (OpenRouter Pricing / 1M)</th>
+                <th className="px-4 py-2.5">
+                  Live Model Selector (OpenRouter Pricing / 1M)
+                </th>
                 <th className="px-4 py-2.5 text-right">Est. Cost / Run</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E2E8F0]">
               {PIPELINE_TASKS.map((task) => {
-                const currentSaved = savedTaskModels[task.key] || '—';
-                const selected =
-                  draftTaskModels[task.key] || currentSaved || '';
+                const currentSaved =
+                  savedTaskModels[task.key] || 'google/gemini-2.5-flash-lite';
+                const rawSelected = draftTaskModels[task.key] || currentSaved;
+                const matchedOption = mergedModels.find(
+                  (m) =>
+                    m.id === rawSelected ||
+                    normalizeModelId(m.id) === normalizeModelId(rawSelected)
+                );
+                const selected = matchedOption?.id || rawSelected;
                 const estUsd = computeTaskCostUsd(task, selected, modelsById);
                 const isModified =
-                  selected && currentSaved && selected !== currentSaved;
-
-                // Ensure selected model is always in dropdown options
-                const options = models.some((m) => m.id === selected)
-                  ? models
-                  : [
-                      ...(selected
-                        ? [
-                            {
-                              id: selected,
-                              name: selected,
-                              promptPricePer1M: 0,
-                              completionPricePer1M: 0,
-                            },
-                          ]
-                        : []),
-                      ...models,
-                    ];
+                  selected &&
+                  currentSaved &&
+                  normalizeModelId(selected) !== normalizeModelId(currentSaved);
 
                 return (
                   <tr key={task.key} className="hover:bg-slate-50/70">
@@ -134,13 +197,35 @@ export default function ModelSwitcherCard({
                         }
                         className="font-mono-num h-8 w-full max-w-md rounded-lg border border-[#E2E8F0] bg-white px-2.5 text-[11px] text-[#0F172A] focus:border-[#6366F1] focus:outline-none"
                       >
-                        {options.map((m) => (
-                          <option key={m.id} value={m.id}>
-                            {m.id} ($
-                            {Number(m.promptPricePer1M ?? 0).toFixed(2)} in / $
-                            {Number(m.completionPricePer1M ?? 0).toFixed(2)} out)
-                          </option>
-                        ))}
+                        {!modelsById.has(selected) && (
+                          <option value={selected}>{selected}</option>
+                        )}
+                        {popularModels.length > 0 && (
+                          <optgroup label="Popular Crafture Models">
+                            {popularModels.map((m) => (
+                              <option key={m.id} value={m.id}>
+                                {m.id} ($
+                                {Number(m.promptPricePer1M ?? 0).toFixed(2)} in /
+                                $
+                                {Number(m.completionPricePer1M ?? 0).toFixed(2)}{' '}
+                                out)
+                              </option>
+                            ))}
+                          </optgroup>
+                        )}
+                        {otherModels.length > 0 && (
+                          <optgroup label="All OpenRouter Models">
+                            {otherModels.map((m) => (
+                              <option key={m.id} value={m.id}>
+                                {m.id} ($
+                                {Number(m.promptPricePer1M ?? 0).toFixed(2)} in /
+                                $
+                                {Number(m.completionPricePer1M ?? 0).toFixed(2)}{' '}
+                                out)
+                              </option>
+                            ))}
+                          </optgroup>
+                        )}
                       </select>
                     </td>
                     <td className="font-mono-num px-4 py-2.5 text-right font-semibold text-[#0F172A]">

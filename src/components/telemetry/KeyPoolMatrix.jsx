@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { KeyRound, RefreshCw, Power } from 'lucide-react';
+import { KeyRound, RefreshCw, Power, Plus, Trash2, FlaskConical, X } from 'lucide-react';
 import { api } from '../../lib/api';
 import { formatNumber, formatRelativeTime } from '../../lib/format';
 import { Surface, Badge, Button, Skeleton, EmptyState } from '../ui/Primitives';
@@ -14,10 +14,19 @@ const PROVIDER_LABELS = {
 export default function KeyPoolMatrix({ pools = null, loading = false, onRefresh }) {
   const [busyKey, setBusyKey] = useState('');
   const [purging, setPurging] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [errMsg, setErrMsg] = useState('');
+
+  // Add API Key panel
+  const [showAdd, setShowAdd] = useState(false);
+  const [newProvider, setNewProvider] = useState('openrouter');
+  const [rawKeysText, setRawKeysText] = useState('');
+  const [adding, setAdding] = useState(false);
 
   async function handleToggle(provider, index, currentlyActive) {
     const id = `${provider}-${index}`;
     setBusyKey(id);
+    setErrMsg('');
     try {
       await api.toggleEngineKey({
         provider,
@@ -25,16 +34,91 @@ export default function KeyPoolMatrix({ pools = null, loading = false, onRefresh
         enabled: !currentlyActive,
       });
       await onRefresh?.();
+    } catch (err) {
+      setErrMsg(err.message || 'Failed to toggle key.');
     } finally {
       setBusyKey('');
     }
   }
 
+  async function handleTest(provider, item) {
+    const id = `${provider}-${item.index}-test`;
+    setBusyKey(id);
+    setErrMsg('');
+    setNotice('');
+    try {
+      const res = await api.testEngineKey({
+        provider,
+        index: item.index,
+        keyId: item.id || item._id,
+      });
+      setNotice(
+        res?.message || `${PROVIDER_LABELS[provider] || provider} #${item.index + 1} verified OK.`
+      );
+    } catch (err) {
+      setErrMsg(err.message || 'Key test failed.');
+    } finally {
+      setBusyKey('');
+    }
+  }
+
+  async function handleDelete(provider, item) {
+    const id = `${provider}-${item.index}-del`;
+    setBusyKey(id);
+    setErrMsg('');
+    try {
+      await api.deleteEngineKey({
+        provider,
+        index: item.index,
+        keyId: item.id || item._id,
+      });
+      await onRefresh?.();
+    } catch (err) {
+      setErrMsg(err.message || 'Failed to delete key.');
+    } finally {
+      setBusyKey('');
+    }
+  }
+
+  async function handleAddKeys(e) {
+    e.preventDefault();
+    const parsed = rawKeysText
+      .split(/[\n,]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (parsed.length === 0) return;
+
+    setAdding(true);
+    setErrMsg('');
+    setNotice('');
+    try {
+      for (const key of parsed) {
+        await api.addEngineKey({
+          provider: newProvider,
+          service: newProvider,
+          key,
+          token: key,
+        });
+      }
+      setRawKeysText('');
+      setShowAdd(false);
+      setNotice(`Added ${parsed.length} ${PROVIDER_LABELS[newProvider]} key(s).`);
+      await onRefresh?.();
+    } catch (err) {
+      setErrMsg(err.message || 'Failed to add API key.');
+    } finally {
+      setAdding(false);
+    }
+  }
+
   async function handleResetAll() {
     setPurging(true);
+    setErrMsg('');
     try {
       await api.purgeCooldowns();
       await onRefresh?.();
+    } catch (err) {
+      setErrMsg(err.message || 'Reset failed.');
     } finally {
       setPurging(false);
     }
@@ -56,22 +140,109 @@ export default function KeyPoolMatrix({ pools = null, loading = false, onRefresh
               API Key Pool &amp; Round-Robin Matrix
             </h2>
             <p className="text-xs text-slate-500">
-              Live rotating cursor distribution, cooldowns, and manual key overrides
+              Live rotating cursor distribution, multi-key injection, and manual overrides
             </p>
           </div>
         </div>
 
-        <Button
-          type="button"
-          size="sm"
-          variant="secondary"
-          onClick={handleResetAll}
-          disabled={purging}
-        >
-          <RefreshCw className={`h-3.5 w-3.5 ${purging ? 'animate-spin' : ''}`} />
-          {purging ? 'Resetting…' : 'Reset All Cooldowns'}
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            size="sm"
+            variant="primary"
+            onClick={() => setShowAdd((v) => !v)}
+          >
+            <Plus className="h-3.5 w-3.5" />
+            Add API Key
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            onClick={handleResetAll}
+            disabled={purging}
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${purging ? 'animate-spin' : ''}`} />
+            {purging ? 'Resetting…' : 'Reset All Cooldowns'}
+          </Button>
+        </div>
       </div>
+
+      {notice && (
+        <div className="border-b border-emerald-200 bg-emerald-50 px-5 py-2 text-xs text-emerald-800">
+          {notice}
+        </div>
+      )}
+      {errMsg && (
+        <div className="border-b border-rose-200 bg-rose-50 px-5 py-2 text-xs text-rose-800">
+          {errMsg}
+        </div>
+      )}
+
+      {showAdd && (
+        <form
+          onSubmit={handleAddKeys}
+          className="space-y-3 border-b border-[#E2E8F0] bg-[#F8FAFC] px-5 py-4"
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-[#0F172A]">
+              Inject New API Key(s)
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowAdd(false)}
+              className="cursor-pointer rounded p-1 text-slate-400 hover:text-slate-600"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-3">
+            <div>
+              <label className="mb-1 block text-[11px] font-medium text-slate-600">
+                Provider
+              </label>
+              <select
+                value={newProvider}
+                onChange={(e) => setNewProvider(e.target.value)}
+                className="h-8 w-full rounded-lg border border-[#E2E8F0] bg-white px-2.5 text-xs text-[#0F172A] focus:border-[#6366F1] focus:outline-none"
+              >
+                <option value="openrouter">OpenRouter</option>
+                <option value="groq">Groq</option>
+                <option value="gemini">Gemini</option>
+                <option value="apify">Apify</option>
+              </select>
+            </div>
+            <div className="sm:col-span-2">
+              <label className="mb-1 block text-[11px] font-medium text-slate-600">
+                API Key(s) (paste 1 or multiple comma/newline-separated)
+              </label>
+              <textarea
+                rows={2}
+                required
+                value={rawKeysText}
+                onChange={(e) => setRawKeysText(e.target.value)}
+                placeholder="sk-or-v1-..., sk-or-v1-..."
+                className="font-mono-num w-full rounded-lg border border-[#E2E8F0] bg-white p-2 text-xs text-[#0F172A] focus:border-[#6366F1] focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div className="flex justify-end gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              onClick={() => setShowAdd(false)}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" size="sm" disabled={adding}>
+              {adding ? 'Saving…' : 'Save Key(s)'}
+            </Button>
+          </div>
+        </form>
+      )}
 
       {loading ? (
         <div className="space-y-2.5 p-5">
@@ -82,7 +253,7 @@ export default function KeyPoolMatrix({ pools = null, loading = false, onRefresh
         <EmptyState
           icon={KeyRound}
           title="No API keys configured"
-          description="Configured keys from OPENROUTER_API_KEYS, GROQ_API_KEYS, GEMINI_API_KEYS, and APIFY_API_TOKENS will appear here."
+          description="Add keys above or configure OPENROUTER_API_KEYS, GROQ_API_KEYS, GEMINI_API_KEYS, and APIFY_API_TOKENS in .env."
         />
       ) : (
         <div className="overflow-x-auto">
@@ -91,11 +262,12 @@ export default function KeyPoolMatrix({ pools = null, loading = false, onRefresh
               <tr>
                 <th className="px-4 py-2.5">Provider</th>
                 <th className="px-4 py-2.5">Masked Key</th>
+                <th className="px-4 py-2.5">Source</th>
                 <th className="px-4 py-2.5">Status</th>
-                <th className="px-4 py-2.5 text-right">Requests Served</th>
+                <th className="px-4 py-2.5 text-right">Served</th>
                 <th className="px-4 py-2.5 text-right">Failures</th>
                 <th className="px-4 py-2.5">Last Used</th>
-                <th className="px-4 py-2.5 text-right">Control</th>
+                <th className="px-4 py-2.5 text-right">Controls</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E2E8F0]">
@@ -103,6 +275,7 @@ export default function KeyPoolMatrix({ pools = null, loading = false, onRefresh
                 (Array.isArray(list) ? list : []).map((item) => {
                   const id = `${provider}-${item.index}`;
                   const isDisabled = item.status === 'disabled';
+                  const isDb = String(item.source || 'ENV').toUpperCase() === 'DB';
                   const tone =
                     item.status === 'active'
                       ? 'emerald'
@@ -129,6 +302,11 @@ export default function KeyPoolMatrix({ pools = null, loading = false, onRefresh
                         {item.maskedKey}
                       </td>
                       <td className="px-4 py-2.5">
+                        <Badge tone={isDb ? 'indigo' : 'neutral'}>
+                          {isDb ? 'DB' : 'ENV'}
+                        </Badge>
+                      </td>
+                      <td className="px-4 py-2.5">
                         <Badge tone={tone}>{statusLabel}</Badge>
                       </td>
                       <td className="font-mono-num px-4 py-2.5 text-right font-semibold text-[#0F172A]">
@@ -141,18 +319,43 @@ export default function KeyPoolMatrix({ pools = null, loading = false, onRefresh
                         {formatRelativeTime(item.lastUsedAt)}
                       </td>
                       <td className="px-4 py-2.5 text-right">
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant={isDisabled ? 'emerald' : 'secondary'}
-                          disabled={busyKey === id}
-                          onClick={() =>
-                            handleToggle(provider, item.index, !isDisabled)
-                          }
-                        >
-                          <Power className="h-3 w-3" />
-                          {isDisabled ? 'Enable' : 'Pause'}
-                        </Button>
+                        <div className="inline-flex items-center gap-1">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="secondary"
+                            disabled={busyKey === `${id}-test`}
+                            onClick={() => handleTest(provider, item)}
+                            title="Test Key"
+                          >
+                            <FlaskConical className="h-3 w-3" />
+                            Test
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant={isDisabled ? 'emerald' : 'secondary'}
+                            disabled={busyKey === id}
+                            onClick={() =>
+                              handleToggle(provider, item.index, !isDisabled)
+                            }
+                          >
+                            <Power className="h-3 w-3" />
+                            {isDisabled ? 'Resume' : 'Pause'}
+                          </Button>
+                          {isDb && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="secondary"
+                              disabled={busyKey === `${id}-del`}
+                              onClick={() => handleDelete(provider, item)}
+                              title="Delete DB Key"
+                            >
+                              <Trash2 className="h-3 w-3 text-rose-500" />
+                            </Button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   );

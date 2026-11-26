@@ -16,6 +16,7 @@ import {
   Copy,
   Check,
   MessageSquare,
+  Trash2,
 } from 'lucide-react';
 import { api } from '../../lib/api';
 import {
@@ -35,6 +36,62 @@ const TABS = [
   { id: 'linkedin', label: 'LinkedIn Studio', icon: Linkedin },
   { id: 'diff', label: 'JSON & Resume Diff', icon: Code2 },
 ];
+
+function renderText(val, fallback = '') {
+  if (val === null || val === undefined) return fallback;
+  if (typeof val === 'string') return val;
+  if (typeof val === 'number' || typeof val === 'boolean') return String(val);
+  if (Array.isArray(val)) {
+    const joined = val.map((v) => renderText(v, '')).filter(Boolean).join('\n');
+    return joined || fallback;
+  }
+  if (typeof val === 'object') {
+    const candidate =
+      val.recommended ??
+      val.rewritten ??
+      val.text ??
+      val.headline ??
+      val.summary ??
+      val.description ??
+      val.message ??
+      val.value;
+    if (candidate !== undefined && candidate !== null) {
+      return renderText(candidate, fallback);
+    }
+    try {
+      return JSON.stringify(val, null, 2);
+    } catch {
+      return fallback;
+    }
+  }
+  return fallback;
+}
+
+class TabErrorBoundary extends React.Component {
+  constructor(props) {
+    super(props);
+    this.state = { hasError: false, message: '' };
+  }
+  static getDerivedStateFromError(err) {
+    return { hasError: true, message: err?.message || 'Failed to render tab.' };
+  }
+  componentDidUpdate(prevProps) {
+    if (prevProps.tabKey !== this.props.tabKey && this.state.hasError) {
+      this.setState({ hasError: false, message: '' });
+    }
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="rounded-lg border border-rose-200 bg-rose-50 p-4 text-xs text-rose-800">
+          <div className="font-semibold">Unable to render this section cleanly</div>
+          <div className="mt-1 text-rose-700">{this.state.message}</div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 function computeSimpleDiff(origObj, updObj) {
   const origLines = JSON.stringify(origObj || {}, null, 2).split('\n');
@@ -83,6 +140,17 @@ export default function CandidateDossierDrawer({
   const [crmSavedMsg, setCrmSavedMsg] = useState('');
   const [copiedOpener, setCopiedOpener] = useState(false);
 
+  // Edit Contact & Delete Lead state
+  const [editingContact, setEditingContact] = useState(false);
+  const [contactForm, setContactForm] = useState({
+    name: '',
+    email: '',
+    phone: '',
+    targetRole: '',
+  });
+  const [savingContact, setSavingContact] = useState(false);
+  const [deletingLead, setDeletingLead] = useState(false);
+
   const loadDossier = useCallback(async () => {
     if (!leadId) return;
     setLoading(true);
@@ -97,6 +165,12 @@ export default function CandidateDossierDrawer({
         l.followUpDate ? String(l.followUpDate).slice(0, 10) : ''
       );
       setCallNotes(l.leadNotes || l.callNotes || '');
+      setContactForm({
+        name: l.candidateName || l.name || '',
+        email: l.email || '',
+        phone: l.phone || l.whatsapp || '',
+        targetRole: l.targetRole || '',
+      });
     } catch (err) {
       setError(err.message || 'Failed to load candidate dossier.');
     } finally {
@@ -256,6 +330,40 @@ export default function CandidateDossierDrawer({
                     </span>
                   </Badge>
                 </div>
+                {(() => {
+                  const cb =
+                    dossier?.costBreakdown ||
+                    merged.costBreakdown ||
+                    dossier?.costs ||
+                    null;
+                  const totalUsd = Number(
+                    merged.aiCostUsd ?? merged.runCostUsd ?? merged.costUsd ?? 0
+                  );
+                  if (!cb && totalUsd <= 0) return null;
+                  const resumeC = Number(cb?.resume ?? cb?.resumeAudit ?? 0);
+                  const linkedinC = Number(cb?.linkedin ?? 0);
+                  const synthC = Number(cb?.synthesis ?? cb?.unifiedSynthesis ?? 0);
+                  const planC = Number(cb?.actionPlan ?? 0);
+                  const apifyC = Number(cb?.apify ?? cb?.scraper ?? 0);
+                  return (
+                    <div className="font-mono-num mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
+                      <span className="font-semibold text-slate-600">Cost Breakdown:</span>
+                      <span>Resume {formatUsd(resumeC, 4)}</span>
+                      <span>+</span>
+                      <span>LinkedIn {formatUsd(linkedinC, 4)}</span>
+                      <span>+</span>
+                      <span>Synthesis {formatUsd(synthC, 4)}</span>
+                      <span>+</span>
+                      <span>Action Plan {formatUsd(planC, 4)}</span>
+                      <span>+</span>
+                      <span>Apify {formatUsd(apifyC, 4)}</span>
+                      <span>=</span>
+                      <strong className="text-[#0F172A]">
+                        {formatUsd(totalUsd, 4)} / {formatInr(totalUsd, 2)}
+                      </strong>
+                    </div>
+                  );
+                })()}
                 <div className="mt-1 flex flex-wrap items-center gap-3 text-xs text-slate-500">
                   <span>{merged.email || 'No email'}</span>
                   <span className="font-mono-num">
@@ -412,7 +520,125 @@ export default function CandidateDossierDrawer({
                 <ExternalLink className="h-3.5 w-3.5 text-[#6366F1]" />
                 Preview Candidate Link
               </a>
+
+              {(dossier?.posthogProjectUrl || merged.posthogProjectUrl) && (
+                <a
+                  href={`${String(
+                    dossier?.posthogProjectUrl || merged.posthogProjectUrl
+                  ).replace(/\/+$/, '')}/persons?search=${encodeURIComponent(
+                    merged.email || merged.name || ''
+                  )}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 text-xs font-medium text-emerald-800 hover:bg-emerald-100"
+                >
+                  <ExternalLink className="h-3.5 w-3.5 text-[#10B981]" />
+                  Watch Session Replay
+                </a>
+              )}
+
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => setEditingContact((v) => !v)}
+              >
+                <Edit3 className="h-3.5 w-3.5" />
+                {editingContact ? 'Cancel Edit' : 'Edit Contact'}
+              </Button>
+
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={deletingLead}
+                onClick={async () => {
+                  if (
+                    !window.confirm(
+                      `Permanently delete ${merged.name || merged.email}?`
+                    )
+                  )
+                    return;
+                  setDeletingLead(true);
+                  try {
+                    await api.deleteLead(userId);
+                    onUpdated?.();
+                    onClose?.();
+                  } catch (err) {
+                    setError(err.message || 'Failed to delete lead.');
+                    setDeletingLead(false);
+                  }
+                }}
+              >
+                <Trash2 className="h-3.5 w-3.5 text-rose-500" />
+                {deletingLead ? 'Deleting…' : 'Delete Lead'}
+              </Button>
             </div>
+
+            {editingContact && (
+              <div className="mt-2.5 grid gap-2 rounded-lg border border-indigo-200 bg-white p-3 sm:grid-cols-5">
+                <input
+                  type="text"
+                  value={contactForm.name}
+                  onChange={(e) =>
+                    setContactForm((p) => ({ ...p, name: e.target.value }))
+                  }
+                  placeholder="Full Name"
+                  className="h-8 rounded-md border border-[#E2E8F0] px-2 text-xs focus:border-[#6366F1] focus:outline-none"
+                />
+                <input
+                  type="email"
+                  value={contactForm.email}
+                  onChange={(e) =>
+                    setContactForm((p) => ({ ...p, email: e.target.value }))
+                  }
+                  placeholder="Email"
+                  className="h-8 rounded-md border border-[#E2E8F0] px-2 text-xs focus:border-[#6366F1] focus:outline-none"
+                />
+                <input
+                  type="text"
+                  value={contactForm.phone}
+                  onChange={(e) =>
+                    setContactForm((p) => ({ ...p, phone: e.target.value }))
+                  }
+                  placeholder="Phone / WhatsApp"
+                  className="font-mono-num h-8 rounded-md border border-[#E2E8F0] px-2 text-xs focus:border-[#6366F1] focus:outline-none"
+                />
+                <input
+                  type="text"
+                  value={contactForm.targetRole}
+                  onChange={(e) =>
+                    setContactForm((p) => ({
+                      ...p,
+                      targetRole: e.target.value,
+                    }))
+                  }
+                  placeholder="Target Role"
+                  className="h-8 rounded-md border border-[#E2E8F0] px-2 text-xs focus:border-[#6366F1] focus:outline-none"
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  className="h-8"
+                  disabled={savingContact}
+                  onClick={async () => {
+                    setSavingContact(true);
+                    setError('');
+                    try {
+                      await api.updateLead(leadId, contactForm);
+                      setEditingContact(false);
+                      await loadDossier();
+                      onUpdated?.();
+                    } catch (err) {
+                      setError(err.message || 'Failed to update contact.');
+                    } finally {
+                      setSavingContact(false);
+                    }
+                  }}
+                >
+                  <Save className="h-3 w-3" />
+                  {savingContact ? 'Saving…' : 'Save Contact'}
+                </Button>
+              </div>
+            )}
 
             {/* Inline Pipeline Stage, Follow-up & Call Notes */}
             <div className="mt-3 grid gap-2.5 rounded-lg border border-[#E2E8F0] bg-white p-3 sm:grid-cols-12">
@@ -568,7 +794,7 @@ export default function CandidateDossierDrawer({
                 <Skeleton className="h-40 w-full" />
               </div>
             ) : (
-              <>
+              <TabErrorBoundary tabKey={`${leadId}-${activeTab}`}>
                 {/* Tab 1: Scorecards & 4-Phase Funnel */}
                 {activeTab === 'overview' && (
                   <div className="space-y-5">
@@ -807,10 +1033,12 @@ export default function CandidateDossierDrawer({
                           Activity Tier
                         </div>
                         <div className="mt-1 text-xs font-semibold text-[#0F172A]">
-                          {linkedin.activitySignals?.recencyTier ||
-                            (linkedin.activitySignals?.isGhostProfile
+                          {renderText(
+                            linkedin.activitySignals?.recencyTier,
+                            linkedin.activitySignals?.isGhostProfile
                               ? 'Ghost / Dormant'
-                              : 'Active')}
+                              : 'Active'
+                          )}
                         </div>
                       </div>
                       <div className="rounded-lg border border-[#E2E8F0] p-3.5">
@@ -825,7 +1053,7 @@ export default function CandidateDossierDrawer({
                               rel="noreferrer"
                               className="hover:underline"
                             >
-                              {linkedin.url || merged.linkedinUrl}
+                              {renderText(linkedin.url || merged.linkedinUrl)}
                             </a>
                           ) : (
                             '—'
@@ -838,11 +1066,13 @@ export default function CandidateDossierDrawer({
                       <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                         Recommended / Role-First Headline
                       </div>
-                      <p className="mt-1.5 text-sm font-medium text-[#0F172A]">
-                        {linkedin.recommendedHeadline ||
-                          linkedin.currentHeadline ||
-                          linkedin.headline ||
-                          'No headline audit available.'}
+                      <p className="mt-1.5 whitespace-pre-wrap text-sm font-medium text-[#0F172A]">
+                        {renderText(
+                          linkedin.recommendedHeadline ||
+                            linkedin.currentHeadline ||
+                            linkedin.headline,
+                          'No headline audit available.'
+                        )}
                       </p>
                     </div>
 
@@ -851,9 +1081,10 @@ export default function CandidateDossierDrawer({
                         About / Summary Audit
                       </div>
                       <p className="mt-1.5 whitespace-pre-wrap text-xs leading-relaxed text-slate-700">
-                        {linkedin.aboutAudit ||
-                          linkedin.summary ||
-                          'No LinkedIn summary audit returned.'}
+                        {renderText(
+                          linkedin.aboutAudit || linkedin.summary,
+                          'No LinkedIn summary audit returned.'
+                        )}
                       </p>
                     </div>
 
@@ -919,7 +1150,7 @@ export default function CandidateDossierDrawer({
                     </div>
                   </div>
                 )}
-              </>
+              </TabErrorBoundary>
             )}
           </div>
         </div>

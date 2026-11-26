@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useCallback, useMemo } from 'react';
+import { Link } from 'react-router-dom';
 import {
   ResponsiveContainer,
   BarChart,
@@ -16,6 +17,7 @@ import {
   Trash2,
   Radio,
   Cpu,
+  KeyRound,
 } from 'lucide-react';
 import { api } from '../lib/api';
 import {
@@ -34,7 +36,6 @@ import {
   ErrorBanner,
 } from '../components/ui/Primitives';
 import InfoTooltip from '../components/ui/InfoTooltip';
-import KeyPoolMatrix from '../components/telemetry/KeyPoolMatrix';
 import ModelSwitcherCard, {
   PIPELINE_TASKS,
   computeTaskCostUsd,
@@ -51,7 +52,6 @@ export default function TelemetryPage() {
   const [balance, setBalance] = useState(null);
   const [quotas, setQuotas] = useState(null);
   const [fallbacks, setFallbacks] = useState(null);
-  const [keyPools, setKeyPools] = useState(null);
   const [orModels, setOrModels] = useState([]);
   const [engineConfig, setEngineConfig] = useState(null);
 
@@ -64,12 +64,11 @@ export default function TelemetryPage() {
   const loadTelemetry = useCallback(async () => {
     setError('');
     try {
-      const [balRes, qRes, fbRes, keysRes, modRes, cfgRes] =
+      const [balRes, qRes, fbRes, modRes, cfgRes] =
         await Promise.allSettled([
           api.getOpenRouterBalance(),
           api.getLlmCallsAndQuotas(),
           api.getFallbacksAndErrors(),
-          api.getEngineKeys(),
           api.getOpenRouterModels(),
           api.getEngineConfig(),
         ]);
@@ -77,9 +76,6 @@ export default function TelemetryPage() {
       if (balRes.status === 'fulfilled') setBalance(balRes.value);
       if (qRes.status === 'fulfilled') setQuotas(qRes.value);
       if (fbRes.status === 'fulfilled') setFallbacks(fbRes.value);
-      if (keysRes.status === 'fulfilled') {
-        setKeyPools(keysRes.value?.pools || keysRes.value);
-      }
       if (modRes.status === 'fulfilled') {
         const list = modRes.value?.models || modRes.value?.data || [];
         setOrModels(Array.isArray(list) ? list : []);
@@ -481,12 +477,22 @@ export default function TelemetryPage() {
         </Surface>
       </div>
 
-      {/* API Key Pool & Round-Robin Matrix */}
-      <KeyPoolMatrix
-        pools={keyPools}
-        loading={loading}
-        onRefresh={loadTelemetry}
-      />
+      {/* API Key Pools Link (Single source of truth on Market & Keys) */}
+      <Surface className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5">
+        <div className="flex items-center gap-2 text-xs text-slate-600">
+          <KeyRound className="h-4 w-4 text-[#7C3AED]" />
+          <span>
+            Manage Multi-Provider API Key Pools (OpenRouter, Groq, Gemini,
+            Apify) and Round-Robin toggles
+          </span>
+        </div>
+        <Link
+          to="/market-engine"
+          className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#E2E8F0] bg-white px-3 text-xs font-medium text-[#0F172A] hover:bg-slate-50"
+        >
+          Open Key Pool Manager →
+        </Link>
+      </Surface>
 
       {/* Recent LLM Calls Table */}
       <Surface className="overflow-hidden">
@@ -523,6 +529,10 @@ export default function TelemetryPage() {
               </thead>
               <tbody className="divide-y divide-[#E2E8F0]">
                 {recentCalls.slice(0, 50).map((c, idx) => {
+                  const hasCostError =
+                    c.costSource === 'openrouter_cost_error' ||
+                    c.costUsd === null ||
+                    c.costUsd === undefined;
                   const cost = Number(c.costUsd ?? 0);
                   const ok = c.status !== 'AGENT_FAILED' && c.status !== 'error';
                   return (
@@ -540,7 +550,13 @@ export default function TelemetryPage() {
                         {c.latencyMs != null ? `${c.latencyMs}ms` : '—'}
                       </td>
                       <td className="font-mono-num px-4 py-2.5 text-slate-700">
-                        {formatUsd(cost, 4)} ({formatInr(cost, 2)})
+                        {hasCostError ? (
+                          <Badge tone="rose">
+                            Cost Error: {c.costError || 'Unavailable'}
+                          </Badge>
+                        ) : (
+                          `${formatUsd(cost, 4)} (${formatInr(cost, 2)})`
+                        )}
                       </td>
                       <td className="px-4 py-2.5">
                         <Badge tone={ok ? 'emerald' : 'rose'}>

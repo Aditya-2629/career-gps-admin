@@ -6,6 +6,7 @@ import {
   Trash2,
   Check,
   X,
+  Edit3,
 } from 'lucide-react';
 import { api } from '../lib/api';
 import { formatDate } from '../lib/format';
@@ -25,8 +26,9 @@ export default function KnowledgeBasePage() {
   const [insights, setInsights] = useState([]);
   const [entries, setEntries] = useState([]);
 
-  // New KB entry form
+  // New / Edit KB entry form
   const [showAdd, setShowAdd] = useState(false);
+  const [editingId, setEditingId] = useState(null);
   const [newRole, setNewRole] = useState('');
   const [newCategory, setNewCategory] = useState('bullet_rewrite');
   const [newPrompt, setNewPrompt] = useState('');
@@ -68,20 +70,26 @@ export default function KnowledgeBasePage() {
     setSaving(true);
     setError('');
     try {
-      await api.createKnowledgeEntry({
+      const payload = {
         role: newRole.trim(),
         category: newCategory,
         pattern: newPrompt.trim(),
         example: newExample.trim(),
         approved: true,
-      });
+      };
+      if (editingId) {
+        await api.updateKnowledgeEntry(editingId, payload);
+      } else {
+        await api.createKnowledgeEntry(payload);
+      }
+      setEditingId(null);
       setNewRole('');
       setNewPrompt('');
       setNewExample('');
       setShowAdd(false);
       await loadData();
     } catch (err) {
-      setError(err.message || 'Failed to create knowledge entry.');
+      setError(err.message || 'Failed to save knowledge entry.');
     } finally {
       setSaving(false);
     }
@@ -307,6 +315,21 @@ export default function KnowledgeBasePage() {
                       </td>
                       <td className="px-4 py-2.5 text-right">
                         <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingId(id);
+                              setNewRole(e.role || '');
+                              setNewCategory(e.category || 'bullet_rewrite');
+                              setNewPrompt(e.pattern || e.input || '');
+                              setNewExample(e.example || e.output || e.text || '');
+                              setShowAdd(true);
+                            }}
+                            className="cursor-pointer rounded border border-[#E2E8F0] bg-white p-1 text-slate-600 hover:bg-slate-50"
+                            title="Edit"
+                          >
+                            <Edit3 className="h-3.5 w-3.5 text-[#6366F1]" />
+                          </button>
                           <button
                             type="button"
                             onClick={() => handleToggleApproved(e)}

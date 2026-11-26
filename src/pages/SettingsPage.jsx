@@ -13,11 +13,22 @@ import {
   Check,
   Webhook,
   MessageSquare,
+  Plus,
+  Share2,
+  Globe,
+  Users,
+  Upload,
+  X,
+  Linkedin,
+  Instagram,
+  Youtube,
+  ExternalLink,
 } from 'lucide-react';
 import { api, getApiBaseUrl } from '../lib/api';
 import {
   loadMessageTemplates,
   saveMessageTemplates,
+  normalizeTemplates,
 } from '../lib/templates';
 import {
   SectionHeader,
@@ -27,6 +38,111 @@ import {
   Skeleton,
   ErrorBanner,
 } from '../components/ui/Primitives';
+
+const DEFAULT_SOCIAL_LINKS_CONFIG = {
+  enabled: true,
+  communityEnabled: false,
+  communityLabel: 'Join Career GPS Community',
+  communityUrl: '',
+  items: [
+    {
+      id: 'linkedin',
+      label: 'LinkedIn',
+      url: '',
+      icon: 'linkedin',
+      logoUrl: '',
+      enabled: false,
+    },
+    {
+      id: 'instagram',
+      label: 'Instagram',
+      url: '',
+      icon: 'instagram',
+      logoUrl: '',
+      enabled: false,
+    },
+    {
+      id: 'youtube',
+      label: 'YouTube',
+      url: '',
+      icon: 'youtube',
+      logoUrl: '',
+      enabled: false,
+    },
+    {
+      id: 'website',
+      label: 'Website',
+      url: '',
+      icon: 'website',
+      logoUrl: '',
+      enabled: false,
+    },
+  ],
+};
+
+function normalizeSocialLinksConfig(raw) {
+  if (!raw || typeof raw !== 'object') {
+    return {
+      ...DEFAULT_SOCIAL_LINKS_CONFIG,
+      items: DEFAULT_SOCIAL_LINKS_CONFIG.items.map((l) => ({ ...l })),
+    };
+  }
+  const sourceItems = Array.isArray(raw.items)
+    ? raw.items
+    : Array.isArray(raw.links)
+      ? raw.links
+      : null;
+
+  const items = sourceItems
+    ? sourceItems.map((item, idx) => ({
+        id: item.id || `link_${idx}_${Date.now()}`,
+        label: item.label ?? '',
+        url: item.url ?? '',
+        icon: item.icon || 'custom',
+        logoUrl: item.logoUrl || '',
+        enabled: Boolean(item.enabled),
+      }))
+    : DEFAULT_SOCIAL_LINKS_CONFIG.items.map((l) => ({ ...l }));
+
+  return {
+    enabled: typeof raw.enabled === 'boolean' ? raw.enabled : true,
+    communityEnabled:
+      typeof raw.communityEnabled === 'boolean'
+        ? raw.communityEnabled
+        : Boolean(raw.community?.enabled),
+    communityLabel:
+      raw.communityLabel ??
+      raw.community?.label ??
+      DEFAULT_SOCIAL_LINKS_CONFIG.communityLabel,
+    communityUrl: raw.communityUrl ?? raw.community?.url ?? '',
+    items,
+  };
+}
+
+function SocialIconPreview({ icon, logoUrl, label }) {
+  if (logoUrl) {
+    return (
+      <img
+        src={logoUrl}
+        alt={label || 'Custom logo'}
+        className="h-5 w-5 shrink-0 rounded object-contain"
+      />
+    );
+  }
+  const cls = 'h-4 w-4 text-slate-600';
+  switch (icon) {
+    case 'linkedin':
+      return <Linkedin className={cls} />;
+    case 'instagram':
+      return <Instagram className={cls} />;
+    case 'youtube':
+      return <Youtube className={cls} />;
+    case 'website':
+      return <Globe className={cls} />;
+    default:
+      return <ExternalLink className={cls} />;
+  }
+}
 
 export default function SettingsPage() {
   const [loading, setLoading] = useState(true);
@@ -39,6 +155,7 @@ export default function SettingsPage() {
   const [bookingUrl, setBookingUrl] = useState('');
   const [whatsappNumber, setWhatsappNumber] = useState('');
   const [fomoHeadline, setFomoHeadline] = useState('');
+  const [ctaSubtext, setCtaSubtext] = useState('');
   const [fomoCtaLabel, setFomoCtaLabel] = useState('');
   const [aiPaused, setAiPaused] = useState(false);
 
@@ -49,6 +166,11 @@ export default function SettingsPage() {
   const [copiedWebhook, setCopiedWebhook] = useState(false);
   const [templates, setTemplates] = useState(() => loadMessageTemplates());
   const [savingTpl, setSavingTpl] = useState(false);
+  const [socialLinksConfig, setSocialLinksConfig] = useState(() =>
+    normalizeSocialLinksConfig(null)
+  );
+  const [savingSocial, setSavingSocial] = useState(false);
+  const [socialSavedOk, setSocialSavedOk] = useState(false);
 
   const webhookUrl = `${getApiBaseUrl()}/api/webhooks/booking`;
 
@@ -77,14 +199,21 @@ export default function SettingsPage() {
           s.whatsappCtaNumber || s.whatsappNumber || s.supportPhone || ''
         );
         setFomoHeadline(s.ctaHeadline || s.fomoHeadline || '');
+        setCtaSubtext(s.ctaSubtext || s.fomoSubtext || '');
         setFomoCtaLabel(s.ctaButtonLabel || s.fomoCtaLabel || '');
         if (typeof s.aiPaused === 'boolean') {
           setAiPaused(s.aiPaused);
         }
         if (s.messageTemplates && typeof s.messageTemplates === 'object') {
-          const merged = { ...loadMessageTemplates(), ...s.messageTemplates };
+          const merged = normalizeTemplates({
+            ...loadMessageTemplates(),
+            ...normalizeTemplates(s.messageTemplates),
+          });
           setTemplates(merged);
           saveMessageTemplates(merged);
+        }
+        if (s.socialLinksConfig && typeof s.socialLinksConfig === 'object') {
+          setSocialLinksConfig(normalizeSocialLinksConfig(s.socialLinksConfig));
         }
       } else {
         setError(setRes.reason?.message || 'Failed to load system settings.');
@@ -120,6 +249,7 @@ export default function SettingsPage() {
         callBookingUrl: bookingUrl.trim(),
         whatsappCtaNumber: whatsappNumber.trim(),
         fomoHeadline: fomoHeadline.trim(),
+        ctaSubtext: ctaSubtext.trim(),
         fomoCtaLabel: fomoCtaLabel.trim(),
         aiPaused,
       });
@@ -168,6 +298,90 @@ export default function SettingsPage() {
     } finally {
       setSavingTpl(false);
     }
+  }
+
+  async function handleSaveSocialLinks() {
+    setSavingSocial(true);
+    setSocialSavedOk(false);
+    setError('');
+    setSavedMsg('');
+    try {
+      const payload = {
+        enabled: Boolean(socialLinksConfig.enabled),
+        communityEnabled: Boolean(socialLinksConfig.communityEnabled),
+        communityLabel: (socialLinksConfig.communityLabel || '').trim(),
+        communityUrl: (socialLinksConfig.communityUrl || '').trim(),
+        items: socialLinksConfig.items.map((item) => ({
+          ...item,
+          label: (item.label || '').trim(),
+          url: (item.url || '').trim(),
+          logoUrl: (item.logoUrl || '').trim(),
+        })),
+      };
+      const res = await api.updateSettings({ socialLinksConfig: payload });
+      const returnedConfig =
+        res?.data?.socialLinksConfig ||
+        res?.settings?.socialLinksConfig ||
+        res?.socialLinksConfig;
+      setSocialLinksConfig(
+        normalizeSocialLinksConfig(returnedConfig || payload)
+      );
+      setSocialSavedOk(true);
+      setSavedMsg('Social Media & Community Links saved.');
+      setTimeout(() => setSocialSavedOk(false), 3000);
+    } catch (err) {
+      setError(err.message || 'Failed to save social links.');
+    } finally {
+      setSavingSocial(false);
+    }
+  }
+
+  function updateSocialLink(id, patch) {
+    setSocialLinksConfig((prev) => ({
+      ...prev,
+      items: prev.items.map((item) =>
+        item.id === id ? { ...item, ...patch } : item
+      ),
+    }));
+  }
+
+  function handleAddCustomSocialLink() {
+    setSocialLinksConfig((prev) => ({
+      ...prev,
+      items: [
+        ...prev.items,
+        {
+          id: `custom_${Date.now()}`,
+          label: 'Custom Link',
+          url: '',
+          icon: 'custom',
+          logoUrl: '',
+          enabled: true,
+        },
+      ],
+    }));
+  }
+
+  function handleDeleteSocialLink(id) {
+    setSocialLinksConfig((prev) => ({
+      ...prev,
+      items: prev.items.filter((item) => item.id !== id),
+    }));
+  }
+
+  function handleLogoFileUpload(id, file) {
+    if (!file) return;
+    if (file.size > 300 * 1024) {
+      setError('Custom logo image must be under 300 KB for PDF compatibility.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        updateSocialLink(id, { logoUrl: reader.result });
+      }
+    };
+    reader.readAsDataURL(file);
   }
 
   const usedMb = Number(
@@ -302,6 +516,19 @@ export default function SettingsPage() {
                   onChange={(e) => setFomoHeadline(e.target.value)}
                   placeholder="Unlock your full 4-Phase Career GPS & ATS-ready DOCX"
                   className="h-9 w-full rounded-lg border border-[#E2E8F0] px-3 text-xs focus:border-[#6366F1] focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1.5 block text-xs font-medium text-slate-700">
+                  FOMO Modal Message (Subtext)
+                </label>
+                <textarea
+                  rows={3}
+                  value={ctaSubtext}
+                  onChange={(e) => setCtaSubtext(e.target.value)}
+                  placeholder="Book your free 1-on-1 strategy session or connect on WhatsApp to unlock all line-by-line bullet rewrites, LinkedIn SEO prompts, and your updated ATS resume."
+                  className="w-full rounded-lg border border-[#E2E8F0] p-2.5 text-xs leading-relaxed text-[#0F172A] placeholder:text-slate-400 focus:border-[#6366F1] focus:outline-none"
                 />
               </div>
 
@@ -483,7 +710,11 @@ export default function SettingsPage() {
                         {fomoHeadline ||
                           'Unlock your full 4-Phase Career GPS & ATS-ready DOCX'}
                       </div>
-                      <div className="mt-2 inline-flex rounded-lg bg-[#6366F1] px-3 py-1.5 text-[11px] font-medium text-white">
+                      <p className="mt-1 text-[11px] leading-relaxed text-slate-500">
+                        {ctaSubtext ||
+                          'Book your free 1-on-1 strategy session or connect on WhatsApp to unlock all line-by-line bullet rewrites and your updated ATS resume.'}
+                      </p>
+                      <div className="mt-2.5 inline-flex rounded-lg bg-[#6366F1] px-3 py-1.5 text-[11px] font-medium text-white">
                         {fomoCtaLabel || 'Book 15-Min Strategy Call to Unlock'}
                       </div>
                     </div>
@@ -522,31 +753,102 @@ export default function SettingsPage() {
                   </code>
                 </p>
               </div>
-              <Button
-                type="button"
-                size="sm"
-                onClick={handleSaveTemplates}
-                disabled={savingTpl}
-              >
-                <Save className="h-3.5 w-3.5" />
-                {savingTpl ? 'Saving…' : 'Save Templates'}
-              </Button>
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => {
+                    const key = `custom_${Date.now()}`;
+                    setTemplates((prev) => ({
+                      ...prev,
+                      [key]: {
+                        key,
+                        label: 'New Custom Template',
+                        channel: 'WhatsApp',
+                        subject: '',
+                        body: 'Hi {{name}}, ',
+                      },
+                    }));
+                  }}
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Add Template
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={handleSaveTemplates}
+                  disabled={savingTpl}
+                >
+                  <Save className="h-3.5 w-3.5" />
+                  {savingTpl ? 'Saving…' : 'Save Templates'}
+                </Button>
+              </div>
             </div>
 
             <div className="grid gap-4 md:grid-cols-2">
               {Object.entries(templates).map(([key, tpl]) => (
                 <div
                   key={key}
-                  className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-3.5"
+                  className="space-y-2 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-3.5"
                 >
-                  <div className="mb-1.5 flex items-center justify-between">
-                    <span className="text-xs font-semibold text-[#0F172A]">
-                      {tpl.label || key}
-                    </span>
-                    <span className="font-mono-num text-[10px] text-slate-400">
-                      {key}
-                    </span>
+                  <div className="flex items-center justify-between gap-2">
+                    <input
+                      type="text"
+                      value={tpl.label || ''}
+                      onChange={(e) =>
+                        setTemplates((prev) => ({
+                          ...prev,
+                          [key]: { ...prev[key], label: e.target.value },
+                        }))
+                      }
+                      className="h-7 flex-1 rounded border border-[#E2E8F0] bg-white px-2 text-xs font-semibold text-[#0F172A] focus:border-[#6366F1] focus:outline-none"
+                    />
+                    <select
+                      value={tpl.channel || 'WhatsApp'}
+                      onChange={(e) =>
+                        setTemplates((prev) => ({
+                          ...prev,
+                          [key]: { ...prev[key], channel: e.target.value },
+                        }))
+                      }
+                      className="h-7 rounded border border-[#E2E8F0] bg-white px-2 text-[11px] text-slate-700"
+                    >
+                      <option value="WhatsApp">WhatsApp</option>
+                      <option value="Email">Email</option>
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setTemplates((prev) => {
+                          const next = { ...prev };
+                          delete next[key];
+                          return next;
+                        })
+                      }
+                      className="cursor-pointer rounded border border-[#E2E8F0] bg-white p-1 text-rose-500 hover:bg-rose-50"
+                      title="Delete Template"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
                   </div>
+
+                  {tpl.channel === 'Email' && (
+                    <input
+                      type="text"
+                      value={tpl.subject || ''}
+                      onChange={(e) =>
+                        setTemplates((prev) => ({
+                          ...prev,
+                          [key]: { ...prev[key], subject: e.target.value },
+                        }))
+                      }
+                      placeholder="Email subject line…"
+                      className="h-7 w-full rounded border border-[#E2E8F0] bg-white px-2 text-[11px] text-slate-700 focus:border-[#6366F1] focus:outline-none"
+                    />
+                  )}
+
                   <textarea
                     rows={4}
                     value={tpl.body || ''}
@@ -560,6 +862,300 @@ export default function SettingsPage() {
                   />
                 </div>
               ))}
+            </div>
+          </Surface>
+
+          {/* Social Media & Community Links Manager */}
+          <Surface className="space-y-5 p-6">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E2E8F0] pb-4">
+              <div>
+                <div className="flex items-center gap-2">
+                  <Share2 className="h-4 w-4 text-[#6366F1]" />
+                  <h2 className="text-sm font-semibold text-[#0F172A]">
+                    Social Media &amp; Community Links
+                  </h2>
+                  <Badge tone={socialLinksConfig.enabled ? 'emerald' : 'slate'}>
+                    {socialLinksConfig.enabled ? 'Visible on Reports' : 'Hidden'}
+                  </Badge>
+                </div>
+                <p className="mt-1 text-xs text-slate-500">
+                  Control community CTA and social links rendered in candidate
+                  web reports and downloaded PDFs.
+                </p>
+              </div>
+
+              <div className="flex items-center gap-3">
+                <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-700">
+                  <span>Show Social &amp; Community Links on Reports &amp; PDFs</span>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={socialLinksConfig.enabled}
+                    onClick={() =>
+                      setSocialLinksConfig((prev) => ({
+                        ...prev,
+                        enabled: !prev.enabled,
+                      }))
+                    }
+                    className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors ${
+                      socialLinksConfig.enabled ? 'bg-[#6366F1]' : 'bg-slate-300'
+                    }`}
+                  >
+                    <span
+                      className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow transition ${
+                        socialLinksConfig.enabled
+                          ? 'translate-x-5'
+                          : 'translate-x-0'
+                      }`}
+                    />
+                  </button>
+                </label>
+              </div>
+            </div>
+
+            {/* Community Row */}
+            <div className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-4">
+              <div className="mb-3 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <Users className="h-4 w-4 text-[#6366F1]" />
+                  <span className="text-xs font-semibold text-[#0F172A]">
+                    Community CTA Row
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={socialLinksConfig.communityEnabled}
+                  onClick={() =>
+                    setSocialLinksConfig((prev) => ({
+                      ...prev,
+                      communityEnabled: !prev.communityEnabled,
+                    }))
+                  }
+                  className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors ${
+                    socialLinksConfig.communityEnabled
+                      ? 'bg-[#6366F1]'
+                      : 'bg-slate-300'
+                  }`}
+                >
+                  <span
+                    className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow transition ${
+                      socialLinksConfig.communityEnabled
+                        ? 'translate-x-4'
+                        : 'translate-x-0'
+                    }`}
+                  />
+                </button>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-slate-600">
+                    Button Label
+                  </label>
+                  <input
+                    type="text"
+                    value={socialLinksConfig.communityLabel}
+                    onChange={(e) =>
+                      setSocialLinksConfig((prev) => ({
+                        ...prev,
+                        communityLabel: e.target.value,
+                      }))
+                    }
+                    placeholder="Join Career GPS Community"
+                    className="h-8 w-full rounded-lg border border-[#E2E8F0] bg-white px-2.5 text-xs focus:border-[#6366F1] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-slate-600">
+                    Community URL
+                  </label>
+                  <input
+                    type="url"
+                    value={socialLinksConfig.communityUrl}
+                    onChange={(e) =>
+                      setSocialLinksConfig((prev) => ({
+                        ...prev,
+                        communityUrl: e.target.value,
+                      }))
+                    }
+                    placeholder="https://chat.whatsapp.com/..."
+                    className="h-8 w-full rounded-lg border border-[#E2E8F0] bg-white px-2.5 text-xs focus:border-[#6366F1] focus:outline-none"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Social Links List */}
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-[#0F172A]">
+                  Social Links ({socialLinksConfig.items.length})
+                </span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  onClick={handleAddCustomSocialLink}
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Add Custom Link
+                </Button>
+              </div>
+
+              <div className="space-y-2.5">
+                {socialLinksConfig.items.map((item) => (
+                  <div
+                    key={item.id}
+                    className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-3.5"
+                  >
+                    <div className="grid items-center gap-3 md:grid-cols-12">
+                      {/* Toggle + Live 20x20 Preview */}
+                      <div className="flex items-center gap-2.5 md:col-span-2">
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={item.enabled}
+                          onClick={() =>
+                            updateSocialLink(item.id, { enabled: !item.enabled })
+                          }
+                          className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors ${
+                            item.enabled ? 'bg-[#6366F1]' : 'bg-slate-300'
+                          }`}
+                        >
+                          <span
+                            className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow transition ${
+                              item.enabled ? 'translate-x-4' : 'translate-x-0'
+                            }`}
+                          />
+                        </button>
+                        <div
+                          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-[#E2E8F0] bg-white"
+                          title="Live 20x20 icon preview"
+                        >
+                          <SocialIconPreview
+                            icon={item.icon}
+                            logoUrl={item.logoUrl}
+                            label={item.label}
+                          />
+                        </div>
+                      </div>
+
+                      {/* Label */}
+                      <div className="md:col-span-2">
+                        <input
+                          type="text"
+                          value={item.label}
+                          onChange={(e) =>
+                            updateSocialLink(item.id, { label: e.target.value })
+                          }
+                          placeholder="Label"
+                          className="h-8 w-full rounded-lg border border-[#E2E8F0] bg-white px-2.5 text-xs font-medium text-[#0F172A] focus:border-[#6366F1] focus:outline-none"
+                        />
+                      </div>
+
+                      {/* URL */}
+                      <div className="md:col-span-3">
+                        <input
+                          type="url"
+                          value={item.url}
+                          onChange={(e) =>
+                            updateSocialLink(item.id, { url: e.target.value })
+                          }
+                          placeholder="https://..."
+                          className="h-8 w-full rounded-lg border border-[#E2E8F0] bg-white px-2.5 text-xs focus:border-[#6366F1] focus:outline-none"
+                        />
+                      </div>
+
+                      {/* Icon Selector */}
+                      <div className="md:col-span-2">
+                        <select
+                          value={item.icon}
+                          onChange={(e) =>
+                            updateSocialLink(item.id, { icon: e.target.value })
+                          }
+                          className="h-8 w-full rounded-lg border border-[#E2E8F0] bg-white px-2 text-xs text-slate-700 focus:border-[#6366F1] focus:outline-none"
+                        >
+                          <option value="linkedin">linkedin</option>
+                          <option value="instagram">instagram</option>
+                          <option value="youtube">youtube</option>
+                          <option value="website">website</option>
+                          <option value="custom">custom</option>
+                        </select>
+                      </div>
+
+                      {/* Custom Logo URL / Upload + Delete */}
+                      <div className="flex items-center gap-1.5 md:col-span-3">
+                        <input
+                          type="text"
+                          value={item.logoUrl || ''}
+                          onChange={(e) =>
+                            updateSocialLink(item.id, {
+                              logoUrl: e.target.value,
+                            })
+                          }
+                          placeholder="Custom logo PNG/JPG URL"
+                          className="h-8 min-w-0 flex-1 rounded-lg border border-[#E2E8F0] bg-white px-2 text-[11px] focus:border-[#6366F1] focus:outline-none"
+                        />
+                        {item.logoUrl && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateSocialLink(item.id, { logoUrl: '' })
+                            }
+                            className="cursor-pointer rounded border border-[#E2E8F0] bg-white p-1.5 text-slate-400 hover:text-slate-700"
+                            title="Clear custom logo"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                        <label
+                          className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg border border-[#E2E8F0] bg-white px-2 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
+                          title="Upload PNG/JPG (converted to base64)"
+                        >
+                          <Upload className="h-3 w-3" />
+                          <span className="hidden sm:inline">Upload</span>
+                          <input
+                            type="file"
+                            accept="image/png,image/jpeg,image/webp"
+                            className="hidden"
+                            onChange={(e) => {
+                              const file = e.target.files?.[0];
+                              handleLogoFileUpload(item.id, file);
+                              e.target.value = '';
+                            }}
+                          />
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteSocialLink(item.id)}
+                          className="cursor-pointer rounded-lg border border-[#E2E8F0] bg-white p-1.5 text-rose-500 hover:bg-rose-50"
+                          title="Delete Link"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-3 border-t border-[#E2E8F0] pt-4">
+              {socialSavedOk && (
+                <span className="flex items-center gap-1.5 text-xs font-medium text-emerald-700">
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  Saved
+                </span>
+              )}
+              <Button
+                type="button"
+                onClick={handleSaveSocialLinks}
+                disabled={savingSocial}
+              >
+                <Save className="h-3.5 w-3.5" />
+                {savingSocial ? 'Saving…' : 'Save Social Links'}
+              </Button>
             </div>
           </Surface>
         </div>
