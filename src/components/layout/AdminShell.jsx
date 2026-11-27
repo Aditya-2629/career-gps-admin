@@ -30,6 +30,7 @@ import {
   PRESET_BACKENDS,
 } from '../../lib/api';
 import { formatUsd, formatInr, formatNumber } from '../../lib/format';
+import { useFxRate } from '../../lib/fxRate';
 
 const NAV_ITEMS = [
   { to: '/', label: 'Overview & Live Traffic', icon: Activity, end: true },
@@ -43,6 +44,7 @@ const NAV_ITEMS = [
 export default function AdminShell() {
   const navigate = useNavigate();
   const location = useLocation();
+  const fxRate = useFxRate();
 
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -329,7 +331,7 @@ export default function AdminShell() {
               type="button"
               onClick={() => navigate('/telemetry')}
               className="hidden h-7 cursor-pointer items-center gap-1.5 rounded-md border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 text-[11px] font-medium whitespace-nowrap hover:bg-slate-100 md:flex"
-              title="OpenRouter Credits Remaining (₹94/USD)"
+              title={`OpenRouter Credits Remaining (₹${fxRate}/USD)`}
             >
               <Wallet className="h-3.5 w-3.5 text-[#6366F1]" />
               <span className="text-slate-600">OR:</span>

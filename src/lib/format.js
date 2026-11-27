@@ -1,4 +1,9 @@
-export const USD_TO_INR = 94;
+export const DEFAULT_USD_TO_INR = 94;
+
+// Keep for static/non-reactive fallback imports
+export const USD_TO_INR = DEFAULT_USD_TO_INR;
+
+import { getFxRate } from './fxRate';
 
 export function formatUsd(amount, decimals = 2) {
   const num = Number(amount);
@@ -9,18 +14,25 @@ export function formatUsd(amount, decimals = 2) {
   })}`;
 }
 
-export function formatInr(usdAmount, decimals = 0) {
+/**
+ * formatInr(usdAmount, decimals?, rate?)
+ * rate: explicit override; if omitted, reads from live fxRate store.
+ */
+export function formatInr(usdAmount, decimals = 0, rate) {
   const num = Number(usdAmount);
   if (!Number.isFinite(num)) return '₹0';
-  const inr = num * USD_TO_INR;
+  const r = Number.isFinite(Number(rate)) && Number(rate) > 0
+    ? Number(rate)
+    : getFxRate();
+  const inr = num * r;
   return `₹${inr.toLocaleString('en-IN', {
     minimumFractionDigits: decimals,
     maximumFractionDigits: decimals,
   })}`;
 }
 
-export function formatDualCurrency(usdAmount, usdDecimals = 2) {
-  return `${formatUsd(usdAmount, usdDecimals)} · ${formatInr(usdAmount, 0)}`;
+export function formatDualCurrency(usdAmount, usdDecimals = 2, rate) {
+  return `${formatUsd(usdAmount, usdDecimals)} · ${formatInr(usdAmount, 0, rate)}`;
 }
 
 export function formatNumber(val) {

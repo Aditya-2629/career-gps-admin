@@ -26,6 +26,7 @@ import {
   formatRelativeTime,
   formatUsd,
 } from '../lib/format';
+import { useFxRate } from '../lib/fxRate';
 import {
   SectionHeader,
   Surface,
@@ -42,6 +43,7 @@ import ModelSwitcherCard, {
 } from '../components/telemetry/ModelSwitcherCard';
 
 export default function TelemetryPage() {
+  const fxRate = useFxRate();
   const [estMonthlyLeads, setEstMonthlyLeads] = useState(250);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -231,7 +233,7 @@ export default function TelemetryPage() {
     <div className="space-y-5">
       <SectionHeader
         title="Cost & LLM Telemetry"
-        subtitle="OpenRouter credit balance (₹94/USD), live task-to-model switcher, latency & call logs"
+        subtitle={`OpenRouter credit balance (₹${fxRate}/USD), live task-to-model switcher, latency & call logs`}
         actions={
           <>
             <Button

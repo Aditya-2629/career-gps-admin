@@ -25,6 +25,7 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import { api, getApiBaseUrl } from '../lib/api';
+import { setFxRate, useFxRate } from '../lib/fxRate';
 import {
   loadMessageTemplates,
   saveMessageTemplates,
@@ -172,6 +173,13 @@ export default function SettingsPage() {
   const [savingSocial, setSavingSocial] = useState(false);
   const [socialSavedOk, setSocialSavedOk] = useState(false);
 
+  // Currency & FX Rate
+  const liveFxRate = useFxRate();
+  const [autoSyncFx, setAutoSyncFx] = useState(false);
+  const [manualFxRate, setManualFxRate] = useState('94');
+  const [savingFx, setSavingFx] = useState(false);
+  const [fxSavedOk, setFxSavedOk] = useState(false);
+
   const webhookUrl = `${getApiBaseUrl()}/api/webhooks/booking`;
 
   const loadSettings = useCallback(async () => {
@@ -214,6 +222,15 @@ export default function SettingsPage() {
         }
         if (s.socialLinksConfig && typeof s.socialLinksConfig === 'object') {
           setSocialLinksConfig(normalizeSocialLinksConfig(s.socialLinksConfig));
+        }
+        // Hydrate FX rate
+        if (typeof s.autoSyncFxRate === 'boolean') {
+          setAutoSyncFx(s.autoSyncFxRate);
+        }
+        const savedRate = Number(s.usdToInrRate);
+        if (Number.isFinite(savedRate) && savedRate > 0) {
+          setManualFxRate(String(savedRate));
+          setFxRate(savedRate);
         }
       } else {
         setError(setRes.reason?.message || 'Failed to load system settings.');
@@ -283,6 +300,32 @@ export default function SettingsPage() {
     await navigator.clipboard.writeText(webhookUrl);
     setCopiedWebhook(true);
     setTimeout(() => setCopiedWebhook(false), 1800);
+  }
+
+  async function handleSaveFxRate() {
+    const r = Number(manualFxRate);
+    if (!Number.isFinite(r) || r <= 0) {
+      setError('Enter a valid positive exchange rate.');
+      return;
+    }
+    setSavingFx(true);
+    setFxSavedOk(false);
+    setError('');
+    setSavedMsg('');
+    try {
+      await api.updateSettings({
+        autoSyncFxRate: autoSyncFx,
+        usdToInrRate: r,
+      });
+      setFxRate(r);
+      setFxSavedOk(true);
+      setSavedMsg(`USD → INR rate set to ₹${r}. All ₹ figures updated.`);
+      setTimeout(() => setFxSavedOk(false), 3000);
+    } catch (err) {
+      setError(err.message || 'Failed to save exchange rate.');
+    } finally {
+      setSavingFx(false);
+    }
   }
 
   async function handleSaveTemplates() {
@@ -862,6 +905,94 @@ export default function SettingsPage() {
                   />
                 </div>
               ))}
+            </div>
+          </Surface>
+
+          {/* Currency & Exchange Rate Card */}
+          <Surface className="p-6">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-[#E2E8F0] pb-4">
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="text-base leading-none">₹</span>
+                  <h2 className="text-sm font-semibold text-[#0F172A]">
+                    Currency &amp; Exchange Rate (USD → INR)
+                  </h2>
+                  <Badge tone="slate">
+                    Live: ₹{liveFxRate}/USD
+                  </Badge>
+                </div>
+                <p className="mt-1 text-xs text-slate-500">
+                  Controls every ₹ figure across Topbar, Overview, CRM, Dossier,
+                  and Telemetry simultaneously.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-end gap-4">
+              {/* Auto-Sync Toggle */}
+              <div className="flex items-center gap-2.5">
+                <span className="text-xs font-medium text-slate-700">
+                  Auto-Sync Live USD/INR Rate
+                </span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={autoSyncFx}
+                  onClick={() => setAutoSyncFx((v) => !v)}
+                  className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors ${
+                    autoSyncFx ? 'bg-[#6366F1]' : 'bg-slate-300'
+                  }`}
+                >
+                  <span
+                    className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow transition ${
+                      autoSyncFx ? 'translate-x-5' : 'translate-x-0'
+                    }`}
+                  />
+                </button>
+                <Badge tone={autoSyncFx ? 'emerald' : 'slate'}>
+                  {autoSyncFx ? 'Auto (Live FX API)' : 'Manual'}
+                </Badge>
+              </div>
+
+              {/* Rate Input */}
+              <div className="flex items-end gap-2">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700">
+                    USD to INR Rate (₹)
+                  </label>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-sm font-semibold text-slate-500">₹</span>
+                    <input
+                      type="number"
+                      min={1}
+                      step={0.01}
+                      value={manualFxRate}
+                      onChange={(e) => setManualFxRate(e.target.value)}
+                      disabled={autoSyncFx}
+                      placeholder="94"
+                      className="font-mono-num h-9 w-28 rounded-lg border border-[#E2E8F0] px-2.5 text-sm text-[#0F172A] focus:border-[#6366F1] focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+                    />
+                    <span className="text-xs text-slate-400">/ USD</span>
+                  </div>
+                </div>
+                <Button
+                  type="button"
+                  onClick={handleSaveFxRate}
+                  disabled={savingFx}
+                >
+                  {fxSavedOk ? (
+                    <>
+                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
+                      Saved
+                    </>
+                  ) : (
+                    <>
+                      <Save className="h-3.5 w-3.5" />
+                      {savingFx ? 'Saving…' : 'Save Rate'}
+                    </>
+                  )}
+                </Button>
+              </div>
             </div>
           </Surface>
 
