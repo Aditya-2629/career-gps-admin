@@ -71,7 +71,7 @@ export function CostModeToggle({ size = 'sm', className = '' }) {
         }`}
         title="Show only OpenRouter LLM costs (excluding Apify & free-tier Groq)"
       >
-        OpenRouter Only
+        OR Only
       </button>
       <button
         type="button"
@@ -83,7 +83,7 @@ export function CostModeToggle({ size = 'sm', className = '' }) {
         }`}
         title="Show full combined costs (OpenRouter + Apify + Groq)"
       >
-        Complete Cost
+        All Cost
       </button>
     </div>
   );

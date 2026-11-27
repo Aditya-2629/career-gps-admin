@@ -342,7 +342,7 @@ export default function CandidateDossierDrawer({
                     return (
                       <Badge tone="neutral">
                         <span className="font-mono-num">
-                          AI Cost ({isOrOnly ? 'OR' : 'Full'}):{' '}
+                          AI Cost ({isOrOnly ? 'OR' : 'All'}):{' '}
                           {formatUsd(displayedCost, 3)}{' '}
                           / {formatInr(displayedCost, 2)}
                         </span>
@@ -375,7 +375,7 @@ export default function CandidateDossierDrawer({
                   return (
                     <div className="font-mono-num mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
                       <span className="font-semibold text-slate-600">
-                        Cost Breakdown ({isOrOnly ? 'OpenRouter Only' : 'Complete'}):
+                        Cost Breakdown ({isOrOnly ? 'OR Only' : 'All Cost'}):
                       </span>
                       <span>Resume {formatUsd(resumeC, 4)}</span>
                       <span>+</span>

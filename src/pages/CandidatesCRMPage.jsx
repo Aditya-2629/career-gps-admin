@@ -634,7 +634,7 @@ export default function CandidatesCRMPage() {
           }
           return total;
         },
-        header: () => (isOrOnly ? 'Run Cost (OR)' : 'Run Cost (Full)'),
+        header: () => (isOrOnly ? 'Run Cost (OR)' : 'Run Cost (All)'),
         cell: ({ getValue }) => {
           const usd = getValue();
           return (

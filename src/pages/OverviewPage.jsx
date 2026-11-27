@@ -37,7 +37,9 @@ import SkillGapHeatmap from '../components/charts/SkillGapHeatmap';
 import GhostLeadsTable from '../components/live/GhostLeadsTable';
 import {
   PIPELINE_TASKS,
+  CORE_PIPELINE_TASKS,
   computeTaskCostUsd,
+  computePipelineUnitCost,
 } from '../components/telemetry/ModelSwitcherCard';
 import {
   useCostMode,
@@ -268,20 +270,40 @@ export default function OverviewPage() {
     (orBalance?.limit != null && orBalance?.usage != null
       ? Number(orBalance.limit) - Number(orBalance.usage)
       : 0);
-  const modelsById = new Map(orModels.map((m) => [m.id, m]));
-  const livePipelineUnitCost = PIPELINE_TASKS.reduce(
-    (sum, task) =>
-      sum +
-      computeTaskCostUsd(
-        task,
-        taskModels[task.key] || 'google/gemini-2.5-flash-lite',
-        modelsById
-      ),
-    0
+
+  const modelsById = useMemo(
+    () => new Map(orModels.map((m) => [m.id, m])),
+    [orModels]
   );
+
+  const realOrAvgUsd = Number(
+    overview?.avgOpenrouterCostPerLeadUsd ??
+      stats?.avgOpenrouterCostPerLeadUsd ??
+      0
+  );
+  const realTotalAvgUsd = Number(
+    overview?.avgTotalCostPerLeadUsd ??
+      stats?.avgTotalCostPerLeadUsd ??
+      stats?.avgCostPerLeadUsd ??
+      0
+  );
+
+  const modelEstOrUsd = useMemo(() => {
+    return computePipelineUnitCost({
+      taskModels,
+      modelsById,
+      coreOnly: true,
+      isOrOnly: true,
+    });
+  }, [taskModels, modelsById]);
+
+  const modelEstCompleteUsd = modelEstOrUsd + APIFY_COST_PER_LEAD;
+
+  const isRealAvg = isOrOnly ? realOrAvgUsd > 0 : realTotalAvgUsd > 0;
   const effectiveUnitCost = isOrOnly
-    ? livePipelineUnitCost
-    : livePipelineUnitCost + APIFY_COST_PER_LEAD;
+    ? (realOrAvgUsd > 0 ? realOrAvgUsd : modelEstOrUsd)
+    : (realTotalAvgUsd > 0 ? realTotalAvgUsd : modelEstCompleteUsd);
+
   const avgCostPerLeadUsd = effectiveUnitCost;
   const estRunwayCandidates =
     remainingUsd > 0 && effectiveUnitCost > 0
@@ -502,8 +524,8 @@ export default function OverviewPage() {
           value={formatUsd(todaySpendUsd, 3)}
           subtext={
             isOrOnly
-              ? `OR Today: ${formatUsd(orDailyUsd, 3)} | Est/Lead: ${formatUsd(effectiveUnitCost, 3)} (${formatInr(effectiveUnitCost, 2)})`
-              : `Total Today: ${formatUsd(todaySpendUsd, 3)} | Complete Est/Lead: ${formatUsd(effectiveUnitCost, 3)} (${formatInr(effectiveUnitCost, 2)})`
+              ? `${isRealAvg ? 'DB Avg/Lead' : 'Est/Lead'}: ${formatUsd(effectiveUnitCost, 3)} (${formatInr(effectiveUnitCost, 2)})`
+              : `${isRealAvg ? 'DB Total/Lead' : 'Complete Est/Lead'}: ${formatUsd(effectiveUnitCost, 3)} (${formatInr(effectiveUnitCost, 2)})`
           }
           icon={Coins}
           toneClass="text-[#F59E0B]"

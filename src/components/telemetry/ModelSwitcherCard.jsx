@@ -3,18 +3,23 @@ import { Cpu, Save, CheckCircle2, Search } from 'lucide-react';
 import { Surface, Badge, Button, Skeleton } from '../ui/Primitives';
 import { formatUsd, formatInr } from '../../lib/format';
 
+export const DEFAULT_GATEWAY_MODEL = 'google/gemini-2.5-flash-lite';
+
 // Calibrated token + reasoning baselines matching real OpenRouter billing (~$0.022–$0.028 / ₹2.00–₹2.60 per report)
 export const PIPELINE_TASKS = [
-  { key: 'resumeAudit', label: 'Resume Audit', avgIn: 16000, avgOut: 7500 },
-  { key: 'linkedin', label: 'LinkedIn', avgIn: 14000, avgOut: 6500 },
-  { key: 'unifiedSynthesis', label: 'Unified Synthesis', avgIn: 24000, avgOut: 9500 },
-  { key: 'actionPlan', label: 'Action Plan', avgIn: 16000, avgOut: 6500 },
-  { key: 'jdExtraction', label: 'JD Extraction', avgIn: 12000, avgOut: 4500 },
-  { key: 'atlasChatbot', label: 'Atlas Chatbot', avgIn: 10000, avgOut: 3800 },
+  { key: 'resumeAudit', label: 'Resume Audit', avgIn: 16000, avgOut: 7500, isCore: true },
+  { key: 'linkedin', label: 'LinkedIn', avgIn: 14000, avgOut: 6500, isCore: true },
+  { key: 'unifiedSynthesis', label: 'Unified Synthesis', avgIn: 24000, avgOut: 9500, isCore: true },
+  { key: 'actionPlan', label: 'Action Plan', avgIn: 16000, avgOut: 6500, isCore: true },
+  { key: 'jdExtraction', label: 'JD Extraction', avgIn: 12000, avgOut: 4500, isCore: false },
+  { key: 'atlasChatbot', label: 'Atlas Chatbot', avgIn: 10000, avgOut: 3800, isCore: false },
 ];
+
+export const CORE_PIPELINE_TASKS = PIPELINE_TASKS.filter((t) => t.isCore);
 
 export const FALLBACK_PRICING_MAP = {
   'google/gemini-2.5-flash-lite': { promptPricePer1M: 0.1, completionPricePer1M: 0.4 },
+  'google/gemini-3.5-flash-lite': { promptPricePer1M: 0.1, completionPricePer1M: 0.4 },
   'google/gemini-2.5-flash': { promptPricePer1M: 0.15, completionPricePer1M: 0.6 },
   'openai/gpt-oss-120b': { promptPricePer1M: 0.15, completionPricePer1M: 0.6 },
   'deepseek/deepseek-chat': { promptPricePer1M: 0.14, completionPricePer1M: 0.28 },
@@ -32,22 +37,52 @@ export function normalizeModelId(modelId) {
     .replace(/:free$/, '');
 }
 
-export function findModelPricing(modelId, modelsById) {
-  if (!modelId) return null;
-  const exact = modelsById.get(modelId);
-  if (exact) return exact;
-  const norm = normalizeModelId(modelId);
-  for (const [k, v] of modelsById.entries()) {
-    if (normalizeModelId(k) === norm) return v;
-  }
-  return FALLBACK_PRICING_MAP[modelId] || FALLBACK_PRICING_MAP[norm] || null;
+export function isGroqOrFreeTask(modelId) {
+  if (!modelId) return false;
+  const s = String(modelId).toLowerCase();
+  return s.includes('groq') || s.endsWith(':free') || s.includes('/free');
 }
 
-export function computeTaskCostUsd(task, modelId, modelsById) {
+export function findModelPricing(modelId, modelsById) {
+  if (!modelId) return FALLBACK_PRICING_MAP[DEFAULT_GATEWAY_MODEL];
+  const exact = modelsById?.get(modelId);
+  if (exact) return exact;
+  const norm = normalizeModelId(modelId);
+  if (modelsById) {
+    for (const [k, v] of modelsById.entries()) {
+      if (normalizeModelId(k) === norm) return v;
+    }
+  }
+  return (
+    FALLBACK_PRICING_MAP[modelId] ||
+    FALLBACK_PRICING_MAP[norm] ||
+    FALLBACK_PRICING_MAP[DEFAULT_GATEWAY_MODEL]
+  );
+}
+
+export function computeTaskCostUsd(task, modelId, modelsById, options = {}) {
+  const isOrOnly =
+    typeof options === 'boolean' ? options : (options?.isOrOnly ?? true);
+  if (isOrOnly && isGroqOrFreeTask(modelId)) {
+    return 0;
+  }
   const m = findModelPricing(modelId, modelsById);
   const inPrice = Number(m?.promptPricePer1M ?? 0.1);
   const outPrice = Number(m?.completionPricePer1M ?? 0.4);
   return (task.avgIn / 1e6) * inPrice + (task.avgOut / 1e6) * outPrice;
+}
+
+export function computePipelineUnitCost({
+  taskModels = {},
+  modelsById,
+  coreOnly = true,
+  isOrOnly = true,
+} = {}) {
+  const tasks = coreOnly ? CORE_PIPELINE_TASKS : PIPELINE_TASKS;
+  return tasks.reduce((sum, task) => {
+    const rawModel = taskModels[task.key] || DEFAULT_GATEWAY_MODEL;
+    return sum + computeTaskCostUsd(task, rawModel, modelsById, isOrOnly);
+  }, 0);
 }
 
 export default function ModelSwitcherCard({
@@ -166,15 +201,21 @@ export default function ModelSwitcherCard({
             <tbody className="divide-y divide-[#E2E8F0]">
               {PIPELINE_TASKS.map((task) => {
                 const currentSaved =
-                  savedTaskModels[task.key] || 'google/gemini-2.5-flash-lite';
+                  savedTaskModels[task.key] || DEFAULT_GATEWAY_MODEL;
                 const rawSelected = draftTaskModels[task.key] || currentSaved;
                 const matchedOption = mergedModels.find(
                   (m) =>
                     m.id === rawSelected ||
                     normalizeModelId(m.id) === normalizeModelId(rawSelected)
                 );
-                const selected = matchedOption?.id || rawSelected;
-                const estUsd = computeTaskCostUsd(task, selected, modelsById);
+                const selected =
+                  matchedOption?.id || rawSelected || DEFAULT_GATEWAY_MODEL;
+                const estUsd = computeTaskCostUsd(
+                  task,
+                  selected,
+                  modelsById,
+                  false
+                );
                 const isModified =
                   selected &&
                   currentSaved &&
@@ -183,7 +224,18 @@ export default function ModelSwitcherCard({
                 return (
                   <tr key={task.key} className="hover:bg-slate-50/70">
                     <td className="px-4 py-2.5 font-semibold text-[#0F172A]">
-                      {task.label}
+                      <div className="flex items-center gap-1.5">
+                        <span>{task.label}</span>
+                        {task.isCore ? (
+                          <span className="rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-medium text-indigo-700">
+                            Core
+                          </span>
+                        ) : (
+                          <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-500">
+                            On-Demand
+                          </span>
+                        )}
+                      </div>
                     </td>
                     <td className="px-4 py-2.5">
                       <Badge tone={isModified ? 'amber' : 'neutral'}>

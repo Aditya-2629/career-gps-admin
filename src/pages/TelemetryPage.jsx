@@ -39,7 +39,10 @@ import {
 import InfoTooltip from '../components/ui/InfoTooltip';
 import ModelSwitcherCard, {
   PIPELINE_TASKS,
+  CORE_PIPELINE_TASKS,
   computeTaskCostUsd,
+  computePipelineUnitCost,
+  normalizeModelId,
 } from '../components/telemetry/ModelSwitcherCard';
 import {
   useCostMode,
@@ -62,6 +65,7 @@ export default function TelemetryPage() {
   const [fallbacks, setFallbacks] = useState(null);
   const [orModels, setOrModels] = useState([]);
   const [engineConfig, setEngineConfig] = useState(null);
+  const [stats, setStats] = useState(null);
 
   // Live Task -> Model switcher state
   const [savedTaskModels, setSavedTaskModels] = useState({});
@@ -72,13 +76,14 @@ export default function TelemetryPage() {
   const loadTelemetry = useCallback(async () => {
     setError('');
     try {
-      const [balRes, qRes, fbRes, modRes, cfgRes] =
+      const [balRes, qRes, fbRes, modRes, cfgRes, stRes] =
         await Promise.allSettled([
           api.getOpenRouterBalance(),
           api.getLlmCallsAndQuotas(),
           api.getFallbacksAndErrors(),
           api.getOpenRouterModels(),
           api.getEngineConfig(),
+          api.getStats(),
         ]);
 
       if (balRes.status === 'fulfilled') setBalance(balRes.value);
@@ -96,6 +101,9 @@ export default function TelemetryPage() {
         setDraftTaskModels((prev) =>
           Object.keys(prev).length > 0 ? prev : tm
         );
+      }
+      if (stRes.status === 'fulfilled') {
+        setStats(stRes.value?.stats || stRes.value);
       }
 
       if (
@@ -184,24 +192,50 @@ export default function TelemetryPage() {
   const costMode = useCostMode();
   const isOrOnly = costMode === COST_MODES.OPENROUTER;
 
-  // Dynamic OpenRouter cost per candidate across all active tasks
+  // Dynamic OpenRouter cost per candidate across active core pipeline tasks
   const modelsById = useMemo(
     () => new Map(orModels.map((m) => [m.id, m])),
     [orModels]
   );
 
-  const baseOrCostPerCandidateUsd = useMemo(() => {
-    let sum = 0;
-    for (const task of PIPELINE_TASKS) {
-      const modelId = draftTaskModels[task.key] || savedTaskModels[task.key];
-      sum += computeTaskCostUsd(task, modelId, modelsById);
-    }
-    return sum;
-  }, [draftTaskModels, savedTaskModels, modelsById]);
+  const realOrAvgUsd = Number(stats?.avgOpenrouterCostPerLeadUsd ?? 0);
+  const realTotalAvgUsd = Number(
+    stats?.avgTotalCostPerLeadUsd ?? stats?.avgCostPerLeadUsd ?? 0
+  );
 
-  const estCostPerCandidateUsd = isOrOnly
-    ? baseOrCostPerCandidateUsd
-    : baseOrCostPerCandidateUsd + APIFY_COST_PER_LEAD;
+  // Live model estimation based on core pipeline tasks
+  const modelEstOrUsd = useMemo(() => {
+    return computePipelineUnitCost({
+      taskModels: draftTaskModels,
+      modelsById,
+      coreOnly: true,
+      isOrOnly: true,
+    });
+  }, [draftTaskModels, modelsById]);
+
+  // When draft task models match saved task models (no unapplied edits),
+  // prefer real DB average if available. If user edited models in the switcher,
+  // use the live model estimation to reflect the projected cost of those models.
+  const hasDraftModelChanges = useMemo(() => {
+    return CORE_PIPELINE_TASKS.some(
+      (t) =>
+        draftTaskModels[t.key] &&
+        savedTaskModels[t.key] &&
+        normalizeModelId(draftTaskModels[t.key]) !==
+          normalizeModelId(savedTaskModels[t.key])
+    );
+  }, [draftTaskModels, savedTaskModels]);
+
+  const effectiveUnitCost = useMemo(() => {
+    if (isOrOnly) {
+      if (!hasDraftModelChanges && realOrAvgUsd > 0) return realOrAvgUsd;
+      return modelEstOrUsd;
+    }
+    if (!hasDraftModelChanges && realTotalAvgUsd > 0) return realTotalAvgUsd;
+    return modelEstOrUsd + APIFY_COST_PER_LEAD;
+  }, [isOrOnly, hasDraftModelChanges, realOrAvgUsd, realTotalAvgUsd, modelEstOrUsd]);
+
+  const estCostPerCandidateUsd = effectiveUnitCost;
 
   const runwayCandidates =
     remainingUsd > 0 && estCostPerCandidateUsd > 0
@@ -317,7 +351,12 @@ export default function TelemetryPage() {
                   : '— runway'}
               </div>
               <div className="font-mono-num mt-1 text-[11px] text-indigo-600">
-                Est. Cost / Candidate ({isOrOnly ? 'OR Only' : 'Complete'}):{' '}
+                {(!hasDraftModelChanges &&
+                ((isOrOnly && realOrAvgUsd > 0) ||
+                  (!isOrOnly && realTotalAvgUsd > 0)))
+                  ? 'Logged DB Avg / Candidate'
+                  : 'Est. Cost / Candidate'}{' '}
+                ({isOrOnly ? 'OR Only' : 'Complete'}):{' '}
                 {formatUsd(estCostPerCandidateUsd, 4)} (
                 {formatInr(estCostPerCandidateUsd, 2)})
               </div>

@@ -327,12 +327,12 @@ export default function AdminShell() {
               </span>
             </div>
 
-            {/* OpenRouter Balance Pill */}
-            <CostModeToggle className="hidden lg:inline-flex" />
+            {/* OpenRouter Balance Pill & Cost Mode Toggle */}
+            <CostModeToggle className="flex h-7 items-center" />
             <button
               type="button"
               onClick={() => navigate('/telemetry')}
-              className="hidden h-7 cursor-pointer items-center gap-1.5 rounded-md border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 text-[11px] font-medium whitespace-nowrap hover:bg-slate-100 md:flex"
+              className="flex h-7 cursor-pointer items-center gap-1.5 rounded-md border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 text-[11px] font-medium whitespace-nowrap hover:bg-slate-100"
               title={`OpenRouter Credits Remaining (₹${fxRate}/USD)`}
             >
               <Wallet className="h-3.5 w-3.5 text-[#6366F1]" />

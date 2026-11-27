@@ -22,32 +22,98 @@ export default function DeliveryModal({ candidate, onClose, onDelivered }) {
   const phone = candidate?.phone || candidate?.whatsapp || '';
   const targetRole = candidate?.targetRole || candidate?.role || 'your target role';
   const score = candidate?.overallScore ?? candidate?.score ?? candidate?.atsScore ?? null;
+
+  const candidateId = candidate?.userId || candidate?._id || candidate?.id || '';
   const candidateAppBase = (
     import.meta.env.VITE_CANDIDATE_APP_URL ||
-    window.location.origin.replace(/:\d+$/, ':5173')
+    'https://carrer-gps-asess.onrender.com'
   ).replace(/\/+$/, '');
   const reportUrl =
     candidate?.reportUrl ||
-    `${candidateAppBase}/report?userId=${
-      candidate?.userId || candidate?._id || ''
-    }`;
+    (candidateId ? `${candidateAppBase}/report/${candidateId}` : `${candidateAppBase}/report`);
 
   const templates = loadMessageTemplates();
   const [selectedTpl, setSelectedTpl] = useState('unlocked_delivery');
 
-  const defaultMessage = interpolateTemplate(
-    templates.unlocked_delivery?.body,
-    { name, role: targetRole, score, reportUrl }
-  );
-
   const [sendEmail, setSendEmail] = useState(Boolean(email));
   const [sendWhatsApp, setSendWhatsApp] = useState(Boolean(phone));
-  const [includeDocx, setIncludeDocx] = useState(true);
-  const [message, setMessage] = useState(defaultMessage);
+  const [includeReport, setIncludeReport] = useState(true);
+  const [attachDocx, setAttachDocx] = useState(true);
+
+  const activePreset =
+    includeReport && attachDocx
+      ? 'both'
+      : includeReport
+        ? 'report'
+        : attachDocx
+          ? 'resume'
+          : 'custom';
+
+  function buildDefaultMessage(hasReport, hasResume) {
+    if (hasReport && hasResume) {
+      return (
+        templates.unlocked_delivery?.body
+          ? interpolateTemplate(templates.unlocked_delivery.body, {
+              name,
+              role: targetRole,
+              score,
+              reportUrl,
+            })
+          : `Hi ${name}, your Crafture Career GPS Full Assessment Report and ATS-Optimized Resume (.docx) for ${targetRole}${score ? ` (Score: ${score}/100)` : ''} are now unlocked!\n\nView your full report: ${reportUrl}\n\nLet us know if you would like to schedule a 1:1 strategy walkthrough.`
+      );
+    }
+    if (hasReport) {
+      return `Hi ${name}, your Crafture Career GPS Full Assessment Report for ${targetRole}${score ? ` (Score: ${score}/100)` : ''} is now unlocked!\n\nView your full report: ${reportUrl}\n\nLet us know if you would like to schedule a 1:1 strategy walkthrough.`;
+    }
+    if (hasResume) {
+      return `Hi ${name}, your ATS-optimized tailored resume (.docx) for ${targetRole}${score ? ` (Score: ${score}/100)` : ''} is ready and attached.\n\nLet us know if you would like to schedule a 1:1 strategy walkthrough.`;
+    }
+    return `Hi ${name}, here are your updated Career GPS documents for ${targetRole}.`;
+  }
+
+  const [message, setMessage] = useState(() => buildDefaultMessage(true, true));
   const [sending, setSending] = useState(false);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+
+  function handlePreset(preset) {
+    if (preset === 'both') {
+      setIncludeReport(true);
+      setAttachDocx(true);
+      setMessage(buildDefaultMessage(true, true));
+    } else if (preset === 'report') {
+      setIncludeReport(true);
+      setAttachDocx(false);
+      setMessage(buildDefaultMessage(true, false));
+    } else if (preset === 'resume') {
+      setIncludeReport(false);
+      setAttachDocx(true);
+      setMessage(buildDefaultMessage(false, true));
+    }
+  }
+
+  function handleToggleReport(checked) {
+    setIncludeReport(checked);
+    if (!checked && attachDocx) {
+      handlePreset('resume');
+    } else if (checked && !attachDocx) {
+      handlePreset('report');
+    } else if (checked && attachDocx) {
+      handlePreset('both');
+    }
+  }
+
+  function handleToggleResume(checked) {
+    setAttachDocx(checked);
+    if (!checked && includeReport) {
+      handlePreset('report');
+    } else if (checked && !includeReport) {
+      handlePreset('resume');
+    } else if (checked && includeReport) {
+      handlePreset('both');
+    }
+  }
 
   const waDirectUrl = normalizeWhatsAppUrl(phone, message);
 
@@ -59,6 +125,10 @@ export default function DeliveryModal({ candidate, onClose, onDelivered }) {
 
   async function handleSend(e) {
     e.preventDefault();
+    if (!includeReport && !attachDocx) {
+      setError('Select at least one attachment: Full Report or Updated Resume.');
+      return;
+    }
     setError('');
     setSuccess('');
     setSending(true);
@@ -69,10 +139,14 @@ export default function DeliveryModal({ candidate, onClose, onDelivered }) {
           ...(sendEmail ? ['email'] : []),
           ...(sendWhatsApp ? ['whatsapp'] : []),
         ],
-        includeUpdatedDocx: includeDocx,
+        includeReport,
+        attachDocx,
+        includeResume: attachDocx,
+        includeUpdatedDocx: attachDocx,
         message,
         email,
         phone,
+        reportUrl: includeReport ? reportUrl : '',
       });
       setSuccess('Delivery triggered via backend.');
       onDelivered?.();
@@ -95,10 +169,14 @@ export default function DeliveryModal({ candidate, onClose, onDelivered }) {
         <div className="flex items-center justify-between border-b border-[#E2E8F0] px-5 py-3.5">
           <div>
             <h3 className="text-sm font-semibold text-[#0F172A]">
-              Send Full Report &amp; Updated Resume
+              {includeReport && attachDocx
+                ? 'Send Full Report & Updated Resume'
+                : includeReport
+                  ? 'Send Full Report (Link + PDF)'
+                  : 'Send Updated ATS Resume (.docx)'}
             </h3>
             <p className="text-xs text-slate-500">
-              Deliver unlocked report link and ATS .docx to {name}
+              Deliver {includeReport && attachDocx ? 'unlocked report link and ATS .docx' : includeReport ? 'unlocked report link and PDF' : 'tailored ATS .docx resume'} to {name}
             </p>
           </div>
           <button
@@ -160,15 +238,97 @@ export default function DeliveryModal({ candidate, onClose, onDelivered }) {
             </label>
           </div>
 
-          <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-700">
-            <input
-              type="checkbox"
-              checked={includeDocx}
-              onChange={(e) => setIncludeDocx(e.target.checked)}
-              className="accent-[#6366F1]"
-            />
-            Attach / include Updated ATS Resume (`.docx`)
-          </label>
+          {/* Deliver Attachments & Preset Pills */}
+          <div className="space-y-2.5 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                Delivery Content
+              </span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => handlePreset('both')}
+                  className={`cursor-pointer rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                    activePreset === 'both'
+                      ? 'bg-[#6366F1] font-semibold text-white shadow-xs'
+                      : 'border border-[#E2E8F0] bg-white text-slate-600 hover:bg-slate-50'
+                  }`}
+                >
+                  Both
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handlePreset('report')}
+                  className={`cursor-pointer rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                    activePreset === 'report'
+                      ? 'bg-[#6366F1] font-semibold text-white shadow-xs'
+                      : 'border border-[#E2E8F0] bg-white text-slate-600 hover:bg-slate-50'
+                  }`}
+                >
+                  Report Only
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handlePreset('resume')}
+                  className={`cursor-pointer rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                    activePreset === 'resume'
+                      ? 'bg-[#6366F1] font-semibold text-white shadow-xs'
+                      : 'border border-[#E2E8F0] bg-white text-slate-600 hover:bg-slate-50'
+                  }`}
+                >
+                  Resume Only
+                </button>
+              </div>
+            </div>
+
+            <div className="grid gap-2 sm:grid-cols-2">
+              <label
+                className={`flex cursor-pointer items-center gap-2.5 rounded-lg border p-2.5 transition-colors ${
+                  includeReport
+                    ? 'border-indigo-200 bg-indigo-50/50 text-[#0F172A]'
+                    : 'border-[#E2E8F0] bg-white text-slate-500 hover:bg-slate-50'
+                }`}
+              >
+                <input
+                  type="checkbox"
+                  checked={includeReport}
+                  onChange={(e) => handleToggleReport(e.target.checked)}
+                  className="accent-[#6366F1]"
+                />
+                <div className="min-w-0 text-xs">
+                  <div className="font-medium text-[#0F172A]">
+                    Include Full Report (Link + PDF)
+                  </div>
+                  <div className="truncate text-[11px] text-slate-500">
+                    Live candidate report link
+                  </div>
+                </div>
+              </label>
+
+              <label
+                className={`flex cursor-pointer items-center gap-2.5 rounded-lg border p-2.5 transition-colors ${
+                  attachDocx
+                    ? 'border-indigo-200 bg-indigo-50/50 text-[#0F172A]'
+                    : 'border-[#E2E8F0] bg-white text-slate-500 hover:bg-slate-50'
+                }`}
+              >
+                <input
+                  type="checkbox"
+                  checked={attachDocx}
+                  onChange={(e) => handleToggleResume(e.target.checked)}
+                  className="accent-[#6366F1]"
+                />
+                <div className="min-w-0 text-xs">
+                  <div className="font-medium text-[#0F172A]">
+                    Attach Updated ATS Resume (.docx)
+                  </div>
+                  <div className="truncate text-[11px] text-slate-500">
+                    Generated Word document
+                  </div>
+                </div>
+              </label>
+            </div>
+          </div>
 
           {/* Message Template */}
           <div>
@@ -248,7 +408,11 @@ export default function DeliveryModal({ candidate, onClose, onDelivered }) {
               </Button>
               <Button
                 type="submit"
-                disabled={sending || (!sendEmail && !sendWhatsApp)}
+                disabled={
+                  sending ||
+                  (!sendEmail && !sendWhatsApp) ||
+                  (!includeReport && !attachDocx)
+                }
               >
                 <Send className="h-3.5 w-3.5" />
                 {sending ? 'Sending…' : 'Trigger Delivery'}
