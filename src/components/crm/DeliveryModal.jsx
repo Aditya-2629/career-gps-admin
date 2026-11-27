@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { motion } from 'framer-motion';
 import {
   X,
   Send,
@@ -15,8 +16,10 @@ import {
   interpolateTemplate,
 } from '../../lib/templates';
 import { Button } from '../ui/Primitives';
+import { useToast } from '../ui/ToastProvider';
 
 export default function DeliveryModal({ candidate, onClose, onDelivered }) {
+  const toast = useToast();
   const name = candidate?.name || candidate?.fullName || 'Candidate';
   const email = candidate?.email || '';
   const phone = candidate?.phone || candidate?.whatsapp || '';
@@ -120,6 +123,7 @@ export default function DeliveryModal({ candidate, onClose, onDelivered }) {
   async function handleCopy() {
     await navigator.clipboard.writeText(message);
     setCopied(true);
+    toast.success('Message & report links copied to clipboard!', 'Copied');
     setTimeout(() => setCopied(false), 1800);
   }
 
@@ -149,21 +153,31 @@ export default function DeliveryModal({ candidate, onClose, onDelivered }) {
         reportUrl: includeReport ? reportUrl : '',
       });
       setSuccess('Delivery triggered via backend.');
+      toast.success(`Full report & assets dispatched for ${name}!`, 'Delivery Dispatched');
       onDelivered?.();
     } catch (err) {
       setError(err.message || 'Failed to trigger delivery.');
+      toast.error(err.message || 'Failed to trigger delivery.', 'Delivery Error');
     } finally {
       setSending(false);
     }
   }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      transition={{ duration: 0.15 }}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-3 sm:p-4 backdrop-blur-xs"
       onClick={onClose}
     >
-      <div
-        className="w-full max-w-lg rounded-xl border border-[#E2E8F0] bg-white shadow-xl"
+      <motion.div
+        initial={{ opacity: 0, scale: 0.95, y: 8 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        exit={{ opacity: 0, scale: 0.96, y: 4 }}
+        transition={{ type: 'spring', damping: 25, stiffness: 350 }}
+        className="w-full max-w-lg max-h-[92dvh] overflow-y-auto rounded-xl border border-[#E2E8F0] bg-white shadow-xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between border-b border-[#E2E8F0] px-5 py-3.5">
@@ -208,9 +222,9 @@ export default function DeliveryModal({ candidate, onClose, onDelivered }) {
                 type="checkbox"
                 checked={sendEmail}
                 onChange={(e) => setSendEmail(e.target.checked)}
-                className="accent-[#6366F1]"
+                className="accent-[#15803D]"
               />
-              <Mail className="h-4 w-4 text-[#6366F1]" />
+              <Mail className="h-4 w-4 text-[#15803D]" />
               <div className="min-w-0">
                 <div className="text-xs font-medium text-[#0F172A]">Email</div>
                 <div className="truncate text-[11px] text-slate-500">
@@ -250,7 +264,7 @@ export default function DeliveryModal({ candidate, onClose, onDelivered }) {
                   onClick={() => handlePreset('both')}
                   className={`cursor-pointer rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors ${
                     activePreset === 'both'
-                      ? 'bg-[#6366F1] font-semibold text-white shadow-xs'
+                      ? 'bg-[#15803D] font-semibold text-white shadow-xs'
                       : 'border border-[#E2E8F0] bg-white text-slate-600 hover:bg-slate-50'
                   }`}
                 >
@@ -261,7 +275,7 @@ export default function DeliveryModal({ candidate, onClose, onDelivered }) {
                   onClick={() => handlePreset('report')}
                   className={`cursor-pointer rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors ${
                     activePreset === 'report'
-                      ? 'bg-[#6366F1] font-semibold text-white shadow-xs'
+                      ? 'bg-[#15803D] font-semibold text-white shadow-xs'
                       : 'border border-[#E2E8F0] bg-white text-slate-600 hover:bg-slate-50'
                   }`}
                 >
@@ -272,7 +286,7 @@ export default function DeliveryModal({ candidate, onClose, onDelivered }) {
                   onClick={() => handlePreset('resume')}
                   className={`cursor-pointer rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors ${
                     activePreset === 'resume'
-                      ? 'bg-[#6366F1] font-semibold text-white shadow-xs'
+                      ? 'bg-[#15803D] font-semibold text-white shadow-xs'
                       : 'border border-[#E2E8F0] bg-white text-slate-600 hover:bg-slate-50'
                   }`}
                 >
@@ -285,7 +299,7 @@ export default function DeliveryModal({ candidate, onClose, onDelivered }) {
               <label
                 className={`flex cursor-pointer items-center gap-2.5 rounded-lg border p-2.5 transition-colors ${
                   includeReport
-                    ? 'border-indigo-200 bg-indigo-50/50 text-[#0F172A]'
+                    ? 'border-emerald-200 bg-emerald-50/50 text-[#0F172A]'
                     : 'border-[#E2E8F0] bg-white text-slate-500 hover:bg-slate-50'
                 }`}
               >
@@ -293,7 +307,7 @@ export default function DeliveryModal({ candidate, onClose, onDelivered }) {
                   type="checkbox"
                   checked={includeReport}
                   onChange={(e) => handleToggleReport(e.target.checked)}
-                  className="accent-[#6366F1]"
+                  className="accent-[#15803D]"
                 />
                 <div className="min-w-0 text-xs">
                   <div className="font-medium text-[#0F172A]">
@@ -308,7 +322,7 @@ export default function DeliveryModal({ candidate, onClose, onDelivered }) {
               <label
                 className={`flex cursor-pointer items-center gap-2.5 rounded-lg border p-2.5 transition-colors ${
                   attachDocx
-                    ? 'border-indigo-200 bg-indigo-50/50 text-[#0F172A]'
+                    ? 'border-emerald-200 bg-emerald-50/50 text-[#0F172A]'
                     : 'border-[#E2E8F0] bg-white text-slate-500 hover:bg-slate-50'
                 }`}
               >
@@ -316,7 +330,7 @@ export default function DeliveryModal({ candidate, onClose, onDelivered }) {
                   type="checkbox"
                   checked={attachDocx}
                   onChange={(e) => handleToggleResume(e.target.checked)}
-                  className="accent-[#6366F1]"
+                  className="accent-[#15803D]"
                 />
                 <div className="min-w-0 text-xs">
                   <div className="font-medium text-[#0F172A]">
@@ -354,7 +368,7 @@ export default function DeliveryModal({ candidate, onClose, onDelivered }) {
                       );
                     }
                   }}
-                  className="h-7 rounded-md border border-[#E2E8F0] bg-[#F8FAFC] px-2 text-[11px] text-slate-700 focus:border-[#6366F1] focus:outline-none"
+                  className="h-7 rounded-md border border-[#E2E8F0] bg-[#F8FAF9] px-2 text-[11px] text-slate-700 focus:border-[#15803D] focus:outline-none"
                 >
                   {Object.entries(templates).map(([k, v]) => (
                     <option key={k} value={k}>
@@ -366,7 +380,7 @@ export default function DeliveryModal({ candidate, onClose, onDelivered }) {
               <button
                 type="button"
                 onClick={handleCopy}
-                className="inline-flex cursor-pointer items-center gap-1 text-[11px] font-medium text-[#6366F1] hover:underline"
+                className="inline-flex cursor-pointer items-center gap-1 text-[11px] font-medium text-[#15803D] hover:underline"
               >
                 {copied ? (
                   <>
@@ -383,7 +397,7 @@ export default function DeliveryModal({ candidate, onClose, onDelivered }) {
               rows={5}
               value={message}
               onChange={(e) => setMessage(e.target.value)}
-              className="w-full rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-3 text-xs leading-relaxed text-[#0F172A] focus:border-[#6366F1] focus:bg-white focus:outline-none"
+              className="w-full rounded-lg border border-[#E2E8F0] bg-[#F8FAF9] p-3 text-xs leading-relaxed text-[#0F172A] focus:border-[#15803D] focus:bg-white focus:outline-none"
             />
           </div>
 
@@ -420,7 +434,7 @@ export default function DeliveryModal({ candidate, onClose, onDelivered }) {
             </div>
           </div>
         </form>
-      </div>
-    </div>
+      </motion.div>
+    </motion.div>
   );
 }

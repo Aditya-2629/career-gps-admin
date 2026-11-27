@@ -19,7 +19,7 @@ export default function InfoTooltip({ text, label = 'Metric info' }) {
           e.stopPropagation();
           setOpen((v) => !v);
         }}
-        className="inline-flex cursor-pointer items-center justify-center rounded-full p-0.5 text-slate-400 transition-colors hover:text-[#6366F1] focus:outline-none"
+        className="inline-flex cursor-pointer items-center justify-center rounded-full p-0.5 text-slate-400 transition-colors hover:text-[#15803D] focus:outline-none"
       >
         <HelpCircle className="h-3.5 w-3.5" />
       </button>

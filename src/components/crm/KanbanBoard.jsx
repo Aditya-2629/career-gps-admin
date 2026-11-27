@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
+import { motion } from 'framer-motion';
 import { Eye, Unlock, ExternalLink, GripVertical } from 'lucide-react';
 import { Badge } from '../ui/Primitives';
+import { useToast } from '../ui/ToastProvider';
 import {
   formatInr,
   getScoreTone,
@@ -29,6 +31,7 @@ export default function KanbanBoard({
   onSelectLead,
   onQuickUnlock,
 }) {
+  const toast = useToast();
   const [draggingId, setDraggingId] = useState(null);
   const [dragOverCol, setDragOverCol] = useState(null);
 
@@ -47,6 +50,11 @@ export default function KanbanBoard({
     const item = leads.find((l) => String(l._id || l.id) === String(id));
     if (!item) return;
     if (normalizeStage(item) !== targetStage) {
+      const targetCol = COLUMNS.find((c) => c.key === targetStage);
+      toast.success(
+        `Moved ${item.name || item.candidateName || 'Candidate'} to ${targetCol?.label || targetStage}`,
+        'Stage Updated'
+      );
       onMoveStage?.(item, targetStage);
     }
   }
@@ -110,17 +118,22 @@ export default function KanbanBoard({
                   const wa = normalizeWhatsAppUrl(phone);
 
                   return (
-                    <div
+                    <motion.div
                       key={id}
+                      layout
                       draggable
+                      whileHover={{ y: -2 }}
+                      whileTap={{ scale: 0.98 }}
                       onDragStart={(e) => handleDragStart(e, id)}
                       onDragEnd={() => {
                         setDraggingId(null);
                         setDragOverCol(null);
                       }}
                       onClick={() => onSelectLead?.(row)}
-                      className={`group cursor-pointer rounded-lg border border-[#E2E8F0] bg-white p-3 transition-all hover:border-indigo-300 ${
-                        draggingId === id ? 'opacity-50' : ''
+                      className={`group cursor-pointer rounded-xl border border-[#E2E8F0] bg-white p-3 transition-shadow hover:border-emerald-300 hover:shadow-md ${
+                        draggingId === id
+                          ? 'opacity-40 ring-2 ring-emerald-500/50 shadow-xl scale-[1.02]'
+                          : ''
                       }`}
                     >
                       <div className="flex items-start justify-between gap-2">
@@ -140,7 +153,7 @@ export default function KanbanBoard({
                           <span className="font-mono-num">{score}/100</span>
                         </Badge>
                         {row.bottleneckPhase && (
-                          <Badge tone="indigo">{row.bottleneckPhase}</Badge>
+                          <Badge tone="emerald">{row.bottleneckPhase}</Badge>
                         )}
                       </div>
 
@@ -187,7 +200,7 @@ export default function KanbanBoard({
                           )}
                         </div>
                       </div>
-                    </div>
+                    </motion.div>
                   );
                 })
               )}

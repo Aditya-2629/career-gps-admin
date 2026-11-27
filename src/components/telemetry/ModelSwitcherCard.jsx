@@ -136,7 +136,7 @@ export default function ModelSwitcherCard({
     <Surface id="model-switcher" className="overflow-hidden">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E2E8F0] px-5 py-3.5">
         <div className="flex items-center gap-2">
-          <Cpu className="h-4 w-4 text-[#6366F1]" />
+          <Cpu className="h-4 w-4 text-[#15803D]" />
           <div>
             <h2 className="text-sm font-semibold text-[#0F172A]">
               Active AI Pipeline &amp; Model Switcher
@@ -156,7 +156,7 @@ export default function ModelSwitcherCard({
               value={modelSearch}
               onChange={(e) => setModelSearch(e.target.value)}
               placeholder="Filter models…"
-              className="h-7 w-40 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] pr-2 pl-7 text-[11px] text-[#0F172A] placeholder:text-slate-400 focus:border-[#6366F1] focus:bg-white focus:outline-none"
+              className="h-7 w-40 rounded-lg border border-[#E2E8F0] bg-[#F8FAF9] pr-2 pl-7 text-[11px] text-[#0F172A] placeholder:text-slate-400 focus:border-[#15803D] focus:bg-white focus:outline-none"
             />
           </div>
 
@@ -227,7 +227,7 @@ export default function ModelSwitcherCard({
                       <div className="flex items-center gap-1.5">
                         <span>{task.label}</span>
                         {task.isCore ? (
-                          <span className="rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-medium text-indigo-700">
+                          <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-medium text-emerald-800">
                             Core
                           </span>
                         ) : (
@@ -248,7 +248,7 @@ export default function ModelSwitcherCard({
                         onChange={(e) =>
                           onChangeModel(task.key, e.target.value)
                         }
-                        className="font-mono-num h-8 w-full max-w-md rounded-lg border border-[#E2E8F0] bg-white px-2.5 text-[11px] text-[#0F172A] focus:border-[#6366F1] focus:outline-none"
+                        className="font-mono-num h-8 w-full max-w-md rounded-lg border border-[#E2E8F0] bg-white px-2.5 text-[11px] text-[#0F172A] focus:border-[#15803D] focus:outline-none"
                       >
                         {!modelsById.has(selected) && (
                           <option value={selected}>{selected}</option>

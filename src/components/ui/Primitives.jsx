@@ -3,9 +3,12 @@ import { AlertCircle, RefreshCw } from 'lucide-react';
 
 const TONE_MAP = {
   neutral: 'bg-slate-100 text-slate-700 border-slate-200',
-  indigo: 'bg-indigo-50 text-indigo-700 border-indigo-200',
-  violet: 'bg-violet-50 text-violet-700 border-violet-200',
+  forest: 'bg-[#DCFCE7] text-[#15803D] border-[#86EFAC]',
+  primary: 'bg-[#DCFCE7] text-[#15803D] border-[#86EFAC]',
+  indigo: 'bg-[#DCFCE7] text-[#15803D] border-[#86EFAC]',
+  violet: 'bg-emerald-50 text-emerald-800 border-emerald-200',
   emerald: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+  teal: 'bg-teal-50 text-teal-800 border-teal-200',
   rose: 'bg-rose-50 text-rose-700 border-rose-200',
   amber: 'bg-amber-50 text-amber-800 border-amber-200',
   sky: 'bg-sky-50 text-sky-700 border-sky-200',
@@ -109,7 +112,9 @@ export function Button({
 }) {
   const variants = {
     primary:
-      'bg-[#6366F1] text-white hover:bg-[#4F46E5] border border-transparent disabled:bg-indigo-300',
+      'bg-[#15803D] text-white hover:bg-[#166534] border border-transparent shadow-xs disabled:bg-emerald-300',
+    forest:
+      'bg-[#15803D] text-white hover:bg-[#166534] border border-transparent shadow-xs disabled:bg-emerald-300',
     secondary:
       'bg-white text-[#0F172A] border border-[#E2E8F0] hover:bg-slate-50 disabled:opacity-50',
     emerald:

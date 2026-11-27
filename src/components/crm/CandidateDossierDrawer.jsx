@@ -1,7 +1,9 @@
 import React, { useEffect, useState, useCallback } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
 import {
   X,
   Unlock,
+  Lock,
   Send,
   FileDown,
   CheckCircle2,
@@ -28,6 +30,7 @@ import {
   normalizeWhatsAppUrl,
 } from '../../lib/format';
 import { Badge, Button, Skeleton, ErrorBanner } from '../ui/Primitives';
+import { useToast } from '../ui/ToastProvider';
 import DeliveryModal from './DeliveryModal';
 import { useCostMode, CostModeToggle, COST_MODES } from '../../lib/costMode';
 
@@ -124,6 +127,7 @@ export default function CandidateDossierDrawer({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
+  const toast = useToast();
   const costMode = useCostMode();
   const isOrOnly = costMode === COST_MODES.OPENROUTER;
 
@@ -191,10 +195,12 @@ export default function CandidateDossierDrawer({
     setError('');
     try {
       await api.unlockLead(leadId);
+      toast.success('Candidate full report successfully unlocked!', 'Access Granted');
       await loadDossier();
       onUpdated?.();
     } catch (err) {
       setError(err.message || 'Failed to unlock report.');
+      toast.error(err.message || 'Failed to unlock report.', 'Unlock Error');
     } finally {
       setUnlocking(false);
     }
@@ -301,11 +307,19 @@ export default function CandidateDossierDrawer({
 
   return (
     <>
-      <div
-        className="fixed inset-0 z-40 flex justify-end bg-slate-900/40"
+      <motion.div
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+        transition={{ duration: 0.18 }}
+        className="fixed inset-0 z-40 flex justify-end bg-slate-900/40 backdrop-blur-xs"
         onClick={onClose}
       >
-        <div
+        <motion.div
+          initial={{ x: '100%' }}
+          animate={{ x: 0 }}
+          exit={{ x: '100%' }}
+          transition={{ type: 'spring', damping: 30, stiffness: 350 }}
           className="flex h-full w-full max-w-4xl flex-col border-l border-[#E2E8F0] bg-white shadow-2xl"
           onClick={(e) => e.stopPropagation()}
         >
@@ -320,9 +334,24 @@ export default function CandidateDossierDrawer({
                   <Badge tone={getScoreTone(score)}>
                     <span className="font-mono-num">Score: {score}/100</span>
                   </Badge>
-                  <Badge tone={isUnlocked ? 'emerald' : 'amber'}>
-                    {isUnlocked ? 'Full Unlocked' : '50% Teaser'}
-                  </Badge>
+                  <AnimatePresence mode="wait" initial={false}>
+                    <motion.div
+                      key={isUnlocked ? 'unlocked' : 'teaser'}
+                      initial={{ scale: 0.85, opacity: 0 }}
+                      animate={{ scale: 1, opacity: 1 }}
+                      exit={{ scale: 0.85, opacity: 0 }}
+                      transition={{ type: 'spring', damping: 20, stiffness: 350 }}
+                    >
+                      <Badge tone={isUnlocked ? 'emerald' : 'amber'} className="gap-1 py-0.5">
+                        {isUnlocked ? (
+                          <Unlock className="h-3 w-3 text-emerald-600" />
+                        ) : (
+                          <Lock className="h-3 w-3 text-amber-600" />
+                        )}
+                        <span>{isUnlocked ? 'Full Unlocked' : '50% Teaser'}</span>
+                      </Badge>
+                    </motion.div>
+                  </AnimatePresence>
                   {(() => {
                     const totalUsd = Number(
                       merged.aiCostUsd ?? merged.runCostUsd ?? merged.costUsd ?? 0
@@ -446,7 +475,7 @@ export default function CandidateDossierDrawer({
                               }
                               target="_blank"
                               rel="noreferrer"
-                              className="font-mono-num inline-flex items-center gap-1 rounded bg-white px-1.5 py-0.5 font-semibold text-[#0F172A] shadow-2xs hover:text-[#6366F1]"
+                              className="font-mono-num inline-flex items-center gap-1 rounded bg-white px-1.5 py-0.5 font-semibold text-[#0F172A] shadow-2xs hover:text-[#15803D]"
                               title={formatDate(run.createdAt || run.date)}
                             >
                               <span>{curr}</span>
@@ -484,22 +513,45 @@ export default function CandidateDossierDrawer({
 
             {/* Action Toolbar */}
             <div className="mt-3.5 flex flex-wrap items-center gap-2">
-              {!isUnlocked ? (
-                <Button
-                  variant="emerald"
-                  size="sm"
-                  onClick={handleUnlock}
-                  disabled={unlocking}
-                >
-                  <Unlock className="h-3.5 w-3.5" />
-                  {unlocking ? 'Unlocking…' : '1-Click Unlock Full Report'}
-                </Button>
-              ) : (
-                <Badge tone="emerald" className="py-1">
-                  <CheckCircle2 className="h-3.5 w-3.5" />
-                  Full Report Unlocked
-                </Badge>
-              )}
+              <AnimatePresence mode="wait" initial={false}>
+                {!isUnlocked ? (
+                  <motion.div
+                    key="unlock-btn"
+                    initial={{ scale: 0.95, opacity: 0 }}
+                    animate={{ scale: 1, opacity: 1 }}
+                    exit={{ scale: 0.95, opacity: 0 }}
+                    transition={{ duration: 0.15 }}
+                  >
+                    <Button
+                      variant="emerald"
+                      size="sm"
+                      onClick={handleUnlock}
+                      disabled={unlocking}
+                    >
+                      <motion.span
+                        animate={unlocking ? { rotate: [0, -15, 15, -15, 0] } : {}}
+                        transition={{ repeat: Infinity, duration: 0.6 }}
+                        className="inline-flex"
+                      >
+                        <Unlock className="h-3.5 w-3.5" />
+                      </motion.span>
+                      {unlocking ? 'Unlocking…' : '1-Click Unlock Full Report'}
+                    </Button>
+                  </motion.div>
+                ) : (
+                  <motion.div
+                    key="unlocked-badge"
+                    initial={{ scale: 0.88, opacity: 0 }}
+                    animate={{ scale: 1, opacity: 1 }}
+                    transition={{ type: 'spring', damping: 18, stiffness: 350 }}
+                  >
+                    <Badge tone="emerald" className="py-1 gap-1.5 shadow-xs">
+                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                      Full Report Unlocked
+                    </Badge>
+                  </motion.div>
+                )}
+              </AnimatePresence>
 
               <Button
                 variant="primary"
@@ -528,7 +580,7 @@ export default function CandidateDossierDrawer({
                 onClick={() => handleDocxDownload('updated')}
                 disabled={downloading === 'updated'}
               >
-                <FileDown className="h-3.5 w-3.5 text-[#6366F1]" />
+                <FileDown className="h-3.5 w-3.5 text-[#15803D]" />
                 {downloading === 'updated'
                   ? 'Exporting…'
                   : 'Download Updated ATS DOCX'}
@@ -552,7 +604,7 @@ export default function CandidateDossierDrawer({
                 rel="noreferrer"
                 className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-[#E2E8F0] bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
               >
-                <ExternalLink className="h-3.5 w-3.5 text-[#6366F1]" />
+                <ExternalLink className="h-3.5 w-3.5 text-[#15803D]" />
                 Preview Candidate Link
               </a>
 
@@ -609,7 +661,7 @@ export default function CandidateDossierDrawer({
             </div>
 
             {editingContact && (
-              <div className="mt-2.5 grid gap-2 rounded-lg border border-indigo-200 bg-white p-3 sm:grid-cols-5">
+              <div className="mt-2.5 grid gap-2 rounded-lg border border-emerald-200 bg-white p-3 sm:grid-cols-5">
                 <input
                   type="text"
                   value={contactForm.name}
@@ -617,7 +669,7 @@ export default function CandidateDossierDrawer({
                     setContactForm((p) => ({ ...p, name: e.target.value }))
                   }
                   placeholder="Full Name"
-                  className="h-8 rounded-md border border-[#E2E8F0] px-2 text-xs focus:border-[#6366F1] focus:outline-none"
+                  className="h-8 rounded-md border border-[#E2E8F0] px-2 text-xs focus:border-[#15803D] focus:outline-none"
                 />
                 <input
                   type="email"
@@ -626,7 +678,7 @@ export default function CandidateDossierDrawer({
                     setContactForm((p) => ({ ...p, email: e.target.value }))
                   }
                   placeholder="Email"
-                  className="h-8 rounded-md border border-[#E2E8F0] px-2 text-xs focus:border-[#6366F1] focus:outline-none"
+                  className="h-8 rounded-md border border-[#E2E8F0] px-2 text-xs focus:border-[#15803D] focus:outline-none"
                 />
                 <input
                   type="text"
@@ -635,7 +687,7 @@ export default function CandidateDossierDrawer({
                     setContactForm((p) => ({ ...p, phone: e.target.value }))
                   }
                   placeholder="Phone / WhatsApp"
-                  className="font-mono-num h-8 rounded-md border border-[#E2E8F0] px-2 text-xs focus:border-[#6366F1] focus:outline-none"
+                  className="font-mono-num h-8 rounded-md border border-[#E2E8F0] px-2 text-xs focus:border-[#15803D] focus:outline-none"
                 />
                 <input
                   type="text"
@@ -647,7 +699,7 @@ export default function CandidateDossierDrawer({
                     }))
                   }
                   placeholder="Target Role"
-                  className="h-8 rounded-md border border-[#E2E8F0] px-2 text-xs focus:border-[#6366F1] focus:outline-none"
+                  className="h-8 rounded-md border border-[#E2E8F0] px-2 text-xs focus:border-[#15803D] focus:outline-none"
                 />
                 <Button
                   type="button"
@@ -684,7 +736,7 @@ export default function CandidateDossierDrawer({
                 <select
                   value={stage}
                   onChange={(e) => setStage(e.target.value)}
-                  className="h-8 w-full rounded-md border border-[#E2E8F0] bg-[#F8FAFC] px-2 text-xs text-[#0F172A] focus:border-[#6366F1] focus:bg-white focus:outline-none"
+                  className="h-8 w-full rounded-md border border-[#E2E8F0] bg-[#F8FAF9] px-2 text-xs text-[#0F172A] focus:border-[#15803D] focus:bg-white focus:outline-none"
                 >
                   <option value="new">New</option>
                   <option value="scheduled">Call Booked</option>
@@ -703,7 +755,7 @@ export default function CandidateDossierDrawer({
                   type="date"
                   value={followUpDate}
                   onChange={(e) => setFollowUpDate(e.target.value)}
-                  className="font-mono-num h-8 w-full rounded-md border border-[#E2E8F0] bg-[#F8FAFC] px-2 text-xs text-[#0F172A] focus:border-[#6366F1] focus:bg-white focus:outline-none"
+                  className="font-mono-num h-8 w-full rounded-md border border-[#E2E8F0] bg-[#F8FAF9] px-2 text-xs text-[#0F172A] focus:border-[#15803D] focus:bg-white focus:outline-none"
                 />
               </div>
 
@@ -716,7 +768,7 @@ export default function CandidateDossierDrawer({
                   value={callNotes}
                   onChange={(e) => setCallNotes(e.target.value)}
                   placeholder="Key takeaways, objections, next steps…"
-                  className="h-8 w-full rounded-md border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 text-xs text-[#0F172A] placeholder:text-slate-400 focus:border-[#6366F1] focus:bg-white focus:outline-none"
+                  className="h-8 w-full rounded-md border border-[#E2E8F0] bg-[#F8FAF9] px-2.5 text-xs text-[#0F172A] placeholder:text-slate-400 focus:border-[#15803D] focus:bg-white focus:outline-none"
                 />
               </div>
 
@@ -750,9 +802,9 @@ export default function CandidateDossierDrawer({
               );
 
               return (
-                <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-indigo-100 bg-indigo-50/40 px-3 py-2">
+                <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-100 bg-emerald-50/40 px-3 py-2">
                   <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-indigo-700">
+                    <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-emerald-800">
                       <MessageSquare className="h-3 w-3" />
                       Quick Call / WhatsApp Opener
                     </div>
@@ -768,6 +820,7 @@ export default function CandidateDossierDrawer({
                       onClick={async () => {
                         await navigator.clipboard.writeText(openerText);
                         setCopiedOpener(true);
+                        toast.success('WhatsApp outreach opener copied to clipboard!', 'Copied');
                         setTimeout(() => setCopiedOpener(false), 1800);
                       }}
                     >
@@ -799,21 +852,28 @@ export default function CandidateDossierDrawer({
               );
             })()}
 
-            {/* Tabs */}
+            {/* Tabs with layoutId sliding pill */}
             <div className="mt-4 flex gap-1 overflow-x-auto border-b border-transparent">
               {TABS.map(({ id, label, icon: Icon }) => (
                 <button
                   key={id}
                   type="button"
                   onClick={() => setActiveTab(id)}
-                  className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors ${
+                  className={`relative inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors ${
                     activeTab === id
-                      ? 'bg-[#0F172A] text-white'
+                      ? 'text-white'
                       : 'text-slate-600 hover:bg-slate-200/60 hover:text-[#0F172A]'
                   }`}
                 >
-                  <Icon className="h-3.5 w-3.5" />
-                  {label}
+                  {activeTab === id && (
+                    <motion.div
+                      layoutId="dossierTabActive"
+                      className="absolute inset-0 rounded-lg bg-[#0F172A] shadow-xs"
+                      transition={{ type: 'spring', stiffness: 500, damping: 35 }}
+                    />
+                  )}
+                  <Icon className="relative z-10 h-3.5 w-3.5" />
+                  <span className="relative z-10">{label}</span>
                 </button>
               ))}
             </div>
@@ -887,7 +947,7 @@ export default function CandidateDossierDrawer({
                                 <span className="text-xs font-semibold text-[#0F172A]">
                                   {p.name || p.phase || `Phase ${i + 1}`}
                                 </span>
-                                <span className="font-mono-num text-xs font-semibold text-[#6366F1]">
+                                <span className="font-mono-num text-xs font-semibold text-[#15803D]">
                                   {formatNumber(p.score ?? p.value ?? 0)}
                                 </span>
                               </div>
@@ -946,7 +1006,7 @@ export default function CandidateDossierDrawer({
                                   {isHelping ? 'Helping' : `Hurting (${b.status || 'warn'})`}
                                 </Badge>
                                 {b.isOverriddenByAdmin && (
-                                  <Badge tone="indigo">Admin Override</Badge>
+                                  <Badge tone="emerald">Admin Override</Badge>
                                 )}
                               </div>
                               {!isEditing && (
@@ -1007,7 +1067,7 @@ export default function CandidateDossierDrawer({
                                   onChange={(e) =>
                                     setOverrideText(e.target.value)
                                   }
-                                  className="w-full rounded-lg border border-[#6366F1] p-2.5 text-xs text-[#0F172A] focus:outline-none"
+                                  className="w-full rounded-lg border border-[#15803D] p-2.5 text-xs text-[#0F172A] focus:outline-none"
                                 />
                                 <div className="flex justify-end gap-2">
                                   <Button
@@ -1080,7 +1140,7 @@ export default function CandidateDossierDrawer({
                         <div className="text-[11px] text-slate-500">
                           Profile URL
                         </div>
-                        <div className="mt-1 truncate text-xs text-[#6366F1]">
+                        <div className="mt-1 truncate text-xs text-[#15803D]">
                           {linkedin.url || merged.linkedinUrl ? (
                             <a
                               href={linkedin.url || merged.linkedinUrl}
@@ -1188,19 +1248,21 @@ export default function CandidateDossierDrawer({
               </TabErrorBoundary>
             )}
           </div>
-        </div>
-      </div>
+        </motion.div>
+      </motion.div>
 
-      {showDelivery && (
-        <DeliveryModal
-          candidate={merged}
-          onClose={() => setShowDelivery(false)}
-          onDelivered={() => {
-            loadDossier();
-            onUpdated?.();
-          }}
-        />
-      )}
+      <AnimatePresence>
+        {showDelivery && (
+          <DeliveryModal
+            candidate={merged}
+            onClose={() => setShowDelivery(false)}
+            onDelivered={() => {
+              loadDossier();
+              onUpdated?.();
+            }}
+          />
+        )}
+      </AnimatePresence>
     </>
   );
 }

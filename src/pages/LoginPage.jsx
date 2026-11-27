@@ -55,20 +55,20 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="flex min-h-screen bg-[#F8FAFC]">
+    <div className="flex min-h-screen bg-[#F8FAF9]">
       {/* Left Brand Rail */}
-      <div className="hidden w-[400px] shrink-0 flex-col justify-between bg-[#0F172A] p-8 text-slate-200 lg:flex">
+      <div className="hidden w-[400px] shrink-0 flex-col justify-between bg-[#0B1A13] p-8 text-emerald-100/80 lg:flex">
         <div className="flex items-center gap-2.5">
           <img
             src="/crafture-favicon-512.png"
             alt="Crafture Career GPS"
-            className="h-8 w-8 shrink-0 rounded-lg object-cover"
+            className="h-8 w-8 shrink-0 rounded-lg object-cover ring-1 ring-emerald-500/20"
           />
           <div>
             <div className="text-sm font-semibold tracking-tight text-white">
               Crafture Career GPS
             </div>
-            <div className="text-[11px] text-slate-400">
+            <div className="text-[11px] text-emerald-400/80">
               Operations &amp; Telemetry Console
             </div>
           </div>
@@ -78,14 +78,14 @@ export default function LoginPage() {
           <h2 className="text-xl font-semibold tracking-[-0.02em] text-white">
             Internal control plane for assessments, CRM, and market intelligence.
           </h2>
-          <p className="text-xs leading-relaxed text-slate-400">
+          <p className="text-xs leading-relaxed text-emerald-100/70">
             Monitor live visitor funnels, inspect candidate dossiers, override
             resume bullets, unlock 50% teaser reports, and manage OpenRouter
             spend &amp; JD scrapers from a single workspace.
           </p>
         </div>
 
-        <div className="border-t border-slate-800 pt-4 text-[11px] text-slate-500">
+        <div className="border-t border-[#152E22] pt-4 text-[11px] text-emerald-400/60">
           Crafture Technologies · Admin v1.0
         </div>
       </div>
@@ -151,7 +151,7 @@ export default function LoginPage() {
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="inspiracustomer@gmail.com"
-                  className="h-9 w-full rounded-lg border border-[#E2E8F0] bg-white pr-3 pl-9 text-xs text-[#0F172A] placeholder:text-slate-400 focus:border-[#6366F1] focus:outline-none"
+                  className="h-9 w-full rounded-lg border border-[#E2E8F0] bg-white pr-3 pl-9 text-xs text-[#0F172A] placeholder:text-slate-400 focus:border-[#15803D] focus:outline-none"
                 />
               </div>
             </div>
@@ -173,7 +173,7 @@ export default function LoginPage() {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••••••"
-                  className="h-9 w-full rounded-lg border border-[#E2E8F0] bg-white pr-9 pl-9 text-xs text-[#0F172A] placeholder:text-slate-400 focus:border-[#6366F1] focus:outline-none"
+                  className="h-9 w-full rounded-lg border border-[#E2E8F0] bg-white pr-9 pl-9 text-xs text-[#0F172A] placeholder:text-slate-400 focus:border-[#15803D] focus:outline-none"
                 />
                 <button
                   type="button"
@@ -211,7 +211,7 @@ export default function LoginPage() {
                         onClick={() => setApiUrl(p.url)}
                         className={`cursor-pointer rounded border px-2 py-1 text-[10px] font-medium ${
                           apiUrl === p.url
-                            ? 'border-[#6366F1] bg-indigo-50 text-[#4F46E5]'
+                            ? 'border-[#15803D] bg-emerald-50 text-[#15803D]'
                             : 'border-[#E2E8F0] bg-slate-50 text-slate-600 hover:bg-slate-100'
                         }`}
                       >
@@ -224,7 +224,7 @@ export default function LoginPage() {
                     value={apiUrl}
                     onChange={(e) => setApiUrl(e.target.value)}
                     placeholder="http://localhost:5000"
-                    className="font-mono-num h-8 w-full rounded-lg border border-[#E2E8F0] bg-slate-50 px-2.5 text-[11px] text-slate-700 focus:border-[#6366F1] focus:bg-white focus:outline-none"
+                    className="font-mono-num h-8 w-full rounded-lg border border-[#E2E8F0] bg-slate-50 px-2.5 text-[11px] text-slate-700 focus:border-[#15803D] focus:bg-white focus:outline-none"
                   />
                 </div>
               )}
@@ -233,7 +233,7 @@ export default function LoginPage() {
             <button
               type="submit"
               disabled={loading}
-              className="flex h-9 w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-[#6366F1] text-xs font-semibold text-white transition-colors hover:bg-[#4F46E5] disabled:cursor-not-allowed disabled:bg-indigo-300"
+              className="flex h-9 w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-[#15803D] text-xs font-semibold text-white transition-colors hover:bg-[#166534] disabled:cursor-not-allowed disabled:bg-emerald-300 shadow-xs"
             >
               {loading ? 'Authenticating…' : 'Sign In'}
               {!loading && <ArrowRight className="h-3.5 w-3.5" />}

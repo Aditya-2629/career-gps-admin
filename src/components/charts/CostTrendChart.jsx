@@ -17,7 +17,7 @@ import { TrendingUp } from 'lucide-react';
 function CustomTooltip({ active, payload, label }) {
   if (!active || !payload?.length) return null;
   return (
-    <div className="rounded-lg border border-slate-700 bg-[#0F172A] px-3 py-2 text-xs text-white shadow-lg">
+    <div className="rounded-lg border border-[#152E22] bg-[#0B1A13] px-3 py-2 text-xs text-white shadow-xl">
       <div className="mb-1.5 font-medium text-slate-300">{label}</div>
       <div className="space-y-1">
         {payload.map((entry) => (
@@ -113,8 +113,8 @@ export default function CostTrendChart({
             >
               <defs>
                 <linearGradient id="visitsFill" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor="#6366F1" stopOpacity={0.18} />
-                  <stop offset="95%" stopColor="#6366F1" stopOpacity={0} />
+                  <stop offset="5%" stopColor="#15803D" stopOpacity={0.22} />
+                  <stop offset="95%" stopColor="#15803D" stopOpacity={0} />
                 </linearGradient>
               </defs>
               <CartesianGrid
@@ -148,9 +148,11 @@ export default function CostTrendChart({
                 type="monotone"
                 dataKey="visits"
                 name="Visits"
-                stroke="#6366F1"
+                stroke="#15803D"
                 strokeWidth={2}
                 fill="url(#visitsFill)"
+                isAnimationActive={true}
+                animationDuration={650}
               />
               <Bar
                 yAxisId="left"
@@ -159,6 +161,8 @@ export default function CostTrendChart({
                 fill="#10B981"
                 radius={[4, 4, 0, 0]}
                 barSize={16}
+                isAnimationActive={true}
+                animationDuration={650}
               />
               <Line
                 yAxisId="right"
@@ -168,6 +172,8 @@ export default function CostTrendChart({
                 stroke="#F59E0B"
                 strokeWidth={2}
                 dot={{ r: 2.5, fill: '#F59E0B' }}
+                isAnimationActive={true}
+                animationDuration={650}
               />
             </ComposedChart>
           </ResponsiveContainer>

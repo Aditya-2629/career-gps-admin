@@ -1,10 +1,13 @@
 import React, { useEffect, useState, useCallback } from 'react';
+import { motion } from 'framer-motion';
 import { X, Plus, Trash2, Save, Layers, FileText } from 'lucide-react';
 import { api } from '../../lib/api';
 import { formatDate } from '../../lib/format';
 import { Badge, Button, Skeleton, ErrorBanner } from '../ui/Primitives';
+import { useToast } from '../ui/ToastProvider';
 
 export default function BucketInspectorDrawer({ bucket, onClose, onUpdated }) {
+  const toast = useToast();
   const bucketKey = bucket?.bucketKey || bucket?.key || bucket?._id;
   const [tab, setTab] = useState('skills');
   const [loading, setLoading] = useState(true);
@@ -93,17 +96,20 @@ export default function BucketInspectorDrawer({ bucket, onClose, onUpdated }) {
     setAddingSkill(true);
     setError('');
     try {
+      const addedName = newSkill.trim();
       await api.upsertBucketSkill(bucketKey, {
-        skillName: newSkill.trim(),
-        name: newSkill.trim(),
+        skillName: addedName,
+        name: addedName,
         category: newCategory,
         weight: Number(newWeight),
       });
       setNewSkill('');
+      toast.success(`Added ${addedName} (${newWeight}%) to ${bucketKey}`, 'Skill Added');
       await loadDetail();
       onUpdated?.();
     } catch (err) {
       setError(err.message || 'Failed to add skill.');
+      toast.error(err.message || 'Failed to add skill.');
     } finally {
       setAddingSkill(false);
     }
@@ -125,10 +131,12 @@ export default function BucketInspectorDrawer({ bucket, onClose, onUpdated }) {
         )
       );
       setNotice('Skill weightages saved.');
+      toast.success(`Saved weights for ${skills.length} skills in ${bucketKey}`, 'Weights Saved');
       setTimeout(() => setNotice(''), 2000);
       onUpdated?.();
     } catch (err) {
       setError(err.message || 'Failed to save weights.');
+      toast.error(err.message || 'Failed to save weights.');
     } finally {
       setSavingWeights(false);
     }
@@ -157,11 +165,19 @@ export default function BucketInspectorDrawer({ bucket, onClose, onUpdated }) {
   }
 
   return (
-    <div
-      className="fixed inset-0 z-40 flex justify-end bg-slate-900/40"
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      transition={{ duration: 0.18 }}
+      className="fixed inset-0 z-40 flex justify-end bg-slate-900/40 backdrop-blur-xs"
       onClick={onClose}
     >
-      <div
+      <motion.div
+        initial={{ x: '100%' }}
+        animate={{ x: 0 }}
+        exit={{ x: '100%' }}
+        transition={{ type: 'spring', damping: 30, stiffness: 350 }}
         className="flex h-full w-full max-w-3xl flex-col border-l border-[#E2E8F0] bg-white shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
@@ -188,26 +204,40 @@ export default function BucketInspectorDrawer({ bucket, onClose, onUpdated }) {
             <button
               type="button"
               onClick={() => setTab('skills')}
-              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium ${
+              className={`relative inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
                 tab === 'skills'
-                  ? 'bg-[#0F172A] text-white'
+                  ? 'text-white'
                   : 'text-slate-600 hover:bg-slate-200/60'
               }`}
             >
-              <Layers className="h-3.5 w-3.5" />
-              Skill Weightages
+              {tab === 'skills' && (
+                <motion.div
+                  layoutId="bucketTabActive"
+                  className="absolute inset-0 rounded-lg bg-[#0F172A] shadow-xs"
+                  transition={{ type: 'spring', stiffness: 500, damping: 35 }}
+                />
+              )}
+              <Layers className="relative z-10 h-3.5 w-3.5" />
+              <span className="relative z-10">Skill Weightages</span>
             </button>
             <button
               type="button"
               onClick={() => setTab('jds')}
-              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium ${
+              className={`relative inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
                 tab === 'jds'
-                  ? 'bg-[#0F172A] text-white'
+                  ? 'text-white'
                   : 'text-slate-600 hover:bg-slate-200/60'
               }`}
             >
-              <FileText className="h-3.5 w-3.5" />
-              Scraped JDs
+              {tab === 'jds' && (
+                <motion.div
+                  layoutId="bucketTabActive"
+                  className="absolute inset-0 rounded-lg bg-[#0F172A] shadow-xs"
+                  transition={{ type: 'spring', stiffness: 500, damping: 35 }}
+                />
+              )}
+              <FileText className="relative z-10 h-3.5 w-3.5" />
+              <span className="relative z-10">Scraped JDs</span>
             </button>
           </div>
         </div>
@@ -235,7 +265,7 @@ export default function BucketInspectorDrawer({ bucket, onClose, onUpdated }) {
                   value={newSkill}
                   onChange={(e) => setNewSkill(e.target.value)}
                   placeholder="Add skill (e.g. Kubernetes)"
-                  className="h-8 rounded-md border border-[#E2E8F0] bg-white px-2.5 text-xs sm:col-span-5 focus:border-[#6366F1] focus:outline-none"
+                  className="h-8 rounded-md border border-[#E2E8F0] bg-white px-2.5 text-xs sm:col-span-5 focus:border-[#15803D] focus:outline-none"
                 />
                 <select
                   value={newCategory}
@@ -309,25 +339,41 @@ export default function BucketInspectorDrawer({ bucket, onClose, onUpdated }) {
                           </select>
                         </td>
                         <td className="px-3.5 py-2">
-                          <div className="flex items-center gap-2">
-                            <input
-                              type="range"
-                              min={0}
-                              max={100}
-                              value={s.weight}
-                              onChange={(e) => {
-                                const val = Number(e.target.value);
-                                setSkills((prev) =>
-                                  prev.map((item, i) =>
-                                    i === idx ? { ...item, weight: val } : item
-                                  )
-                                );
-                              }}
-                              className="w-28 accent-[#6366F1]"
-                            />
-                            <span className="font-mono-num w-10 text-right font-semibold">
+                          <div className="flex items-center gap-2.5">
+                            <div className="relative flex flex-col gap-1">
+                              <input
+                                type="range"
+                                min={0}
+                                max={100}
+                                value={s.weight}
+                                onChange={(e) => {
+                                  const val = Number(e.target.value);
+                                  setSkills((prev) =>
+                                    prev.map((item, i) =>
+                                      i === idx ? { ...item, weight: val } : item
+                                    )
+                                  );
+                                }}
+                                className="w-28 accent-[#15803D] cursor-pointer"
+                              />
+                              <div className="h-1 w-28 overflow-hidden rounded-full bg-slate-100">
+                                <motion.div
+                                  className="h-full bg-[#15803D]"
+                                  initial={false}
+                                  animate={{ width: `${s.weight}%` }}
+                                  transition={{ type: 'spring', damping: 20, stiffness: 300 }}
+                                />
+                              </div>
+                            </div>
+                            <motion.span
+                              key={s.weight}
+                              initial={{ scale: 1.15, color: '#15803D' }}
+                              animate={{ scale: 1, color: '#0F172A' }}
+                              transition={{ duration: 0.18 }}
+                              className="font-mono-num inline-block w-11 rounded bg-slate-100 px-1.5 py-0.5 text-right text-[11px] font-semibold"
+                            >
                               {s.weight}%
-                            </span>
+                            </motion.span>
                           </div>
                         </td>
                         <td className="px-3.5 py-2 text-right">
@@ -399,7 +445,7 @@ export default function BucketInspectorDrawer({ bucket, onClose, onUpdated }) {
             </div>
           )}
         </div>
-      </div>
-    </div>
+      </motion.div>
+    </motion.div>
   );
 }

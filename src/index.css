@@ -3,14 +3,37 @@
 @theme {
   --font-sans: "Plus Jakarta Sans", "Inter", system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  --color-forest-primary: #15803D;
+  --color-forest-hover: #166534;
+  --color-forest-soft: #DCFCE7;
+  --color-forest-tint: #F0FDF4;
+  --color-forest-ring: #22C55E;
+  --color-rail-bg: #0B1A13;
+}
+
+:root {
+  --brand-primary: #15803D;
+  --brand-hover: #166534;
+  --brand-soft: #DCFCE7;
+  --brand-tint: #F0FDF4;
+  --brand-ring: #22C55E;
+  --rail-bg: #0B1A13;
 }
 
 @layer base {
   html {
     font-family: var(--font-sans);
     font-size: 14px;
-    background-color: #F8FAFC;
+    background-color: #F8FAF9;
     color: #0F172A;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    min-height: 100vh;
+    background-color: #F8FAF9;
+    overflow-x: hidden;
   }
 
   /* Custom subtle scrollbars for dense SaaS tables & drawers */
@@ -29,10 +52,15 @@
     background: #94A3B8;
   }
 
-  /* Accessible focus ring */
+  /* Accessible Crafture Forest-Green focus ring */
   :focus-visible {
-    outline: 2px solid #6366F1;
+    outline: 2px solid #15803D;
     outline-offset: 2px;
+  }
+
+  /* Native range inputs default to Forest Green */
+  input[type="range"] {
+    accent-color: #15803D;
   }
 }
 
@@ -43,6 +71,23 @@
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+@keyframes shimmer {
+  0% {
+    transform: translateX(-150%);
+  }
+  100% {
+    transform: translateX(150%);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import { api, getApiBaseUrl } from '../lib/api';
 import { setFxRate, useFxRate } from '../lib/fxRate';
+import { useToast } from '../components/ui/ToastProvider';
 import {
   loadMessageTemplates,
   saveMessageTemplates,
@@ -146,6 +147,7 @@ function SocialIconPreview({ icon, logoUrl, label }) {
 }
 
 export default function SettingsPage() {
+  const toast = useToast();
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -271,8 +273,10 @@ export default function SettingsPage() {
         aiPaused,
       });
       setSavedMsg('System, Teaser & AI Guardrail settings saved.');
+      toast.success('System, Teaser & AI Guardrail settings saved!', 'Settings Saved');
     } catch (err) {
       setError(err.message || 'Failed to save settings.');
+      toast.error(err.message || 'Failed to save settings.');
     } finally {
       setSaving(false);
     }
@@ -299,6 +303,7 @@ export default function SettingsPage() {
   async function handleCopyWebhook() {
     await navigator.clipboard.writeText(webhookUrl);
     setCopiedWebhook(true);
+    toast.success('Cal.com webhook URL copied to clipboard!', 'Copied');
     setTimeout(() => setCopiedWebhook(false), 1800);
   }
 
@@ -320,9 +325,11 @@ export default function SettingsPage() {
       setFxRate(r);
       setFxSavedOk(true);
       setSavedMsg(`USD → INR rate set to ₹${r}. All ₹ figures updated.`);
+      toast.success(`USD → INR rate set to ₹${r}. All ₹ figures updated.`, 'FX Rate Saved');
       setTimeout(() => setFxSavedOk(false), 3000);
     } catch (err) {
       setError(err.message || 'Failed to save exchange rate.');
+      toast.error(err.message || 'Failed to save exchange rate.');
     } finally {
       setSavingFx(false);
     }
@@ -487,7 +494,7 @@ export default function SettingsPage() {
                   aria-checked={teaserModeEnabled}
                   onClick={() => setTeaserModeEnabled((v) => !v)}
                   className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors ${
-                    teaserModeEnabled ? 'bg-[#6366F1]' : 'bg-slate-300'
+                    teaserModeEnabled ? 'bg-[#15803D]' : 'bg-slate-300'
                   }`}
                 >
                   <span
@@ -503,7 +510,7 @@ export default function SettingsPage() {
                   <label className="font-medium text-slate-700">
                     Visible Teaser Percentage
                   </label>
-                  <span className="font-mono-num font-semibold text-[#6366F1]">
+                  <span className="font-mono-num font-semibold text-[#15803D]">
                     {teaserPercentage}% visible / {100 - teaserPercentage}% blurred
                   </span>
                 </div>
@@ -515,7 +522,7 @@ export default function SettingsPage() {
                   value={teaserPercentage}
                   onChange={(e) => setTeaserPercentage(Number(e.target.value))}
                   disabled={!teaserModeEnabled}
-                  className="w-full accent-[#6366F1] disabled:opacity-50"
+                  className="w-full accent-[#15803D] disabled:opacity-50"
                 />
               </div>
 
@@ -530,7 +537,7 @@ export default function SettingsPage() {
                     value={bookingUrl}
                     onChange={(e) => setBookingUrl(e.target.value)}
                     placeholder="https://cal.com/crafture/career-gps"
-                    className="h-9 w-full rounded-lg border border-[#E2E8F0] px-3 text-xs focus:border-[#6366F1] focus:outline-none"
+                    className="h-9 w-full rounded-lg border border-[#E2E8F0] px-3 text-xs focus:border-[#15803D] focus:outline-none"
                   />
                 </div>
 
@@ -544,7 +551,7 @@ export default function SettingsPage() {
                     value={whatsappNumber}
                     onChange={(e) => setWhatsappNumber(e.target.value)}
                     placeholder="+91 98XXXXXXXX"
-                    className="font-mono-num h-9 w-full rounded-lg border border-[#E2E8F0] px-3 text-xs focus:border-[#6366F1] focus:outline-none"
+                    className="font-mono-num h-9 w-full rounded-lg border border-[#E2E8F0] px-3 text-xs focus:border-[#15803D] focus:outline-none"
                   />
                 </div>
               </div>
@@ -558,7 +565,7 @@ export default function SettingsPage() {
                   value={fomoHeadline}
                   onChange={(e) => setFomoHeadline(e.target.value)}
                   placeholder="Unlock your full 4-Phase Career GPS & ATS-ready DOCX"
-                  className="h-9 w-full rounded-lg border border-[#E2E8F0] px-3 text-xs focus:border-[#6366F1] focus:outline-none"
+                  className="h-9 w-full rounded-lg border border-[#E2E8F0] px-3 text-xs focus:border-[#15803D] focus:outline-none"
                 />
               </div>
 
@@ -571,7 +578,7 @@ export default function SettingsPage() {
                   value={ctaSubtext}
                   onChange={(e) => setCtaSubtext(e.target.value)}
                   placeholder="Book your free 1-on-1 strategy session or connect on WhatsApp to unlock all line-by-line bullet rewrites, LinkedIn SEO prompts, and your updated ATS resume."
-                  className="w-full rounded-lg border border-[#E2E8F0] p-2.5 text-xs leading-relaxed text-[#0F172A] placeholder:text-slate-400 focus:border-[#6366F1] focus:outline-none"
+                  className="w-full rounded-lg border border-[#E2E8F0] p-2.5 text-xs leading-relaxed text-[#0F172A] placeholder:text-slate-400 focus:border-[#15803D] focus:outline-none"
                 />
               </div>
 
@@ -584,7 +591,7 @@ export default function SettingsPage() {
                   value={fomoCtaLabel}
                   onChange={(e) => setFomoCtaLabel(e.target.value)}
                   placeholder="Book 15-Min Strategy Call to Unlock"
-                  className="h-9 w-full rounded-lg border border-[#E2E8F0] px-3 text-xs focus:border-[#6366F1] focus:outline-none"
+                  className="h-9 w-full rounded-lg border border-[#E2E8F0] px-3 text-xs focus:border-[#15803D] focus:outline-none"
                 />
               </div>
 
@@ -640,7 +647,7 @@ export default function SettingsPage() {
               <Surface className="p-5">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <HardDrive className="h-4 w-4 text-[#6366F1]" />
+                    <HardDrive className="h-4 w-4 text-[#15803D]" />
                     <h2 className="text-sm font-semibold text-[#0F172A]">
                       MongoDB Free-Tier Storage
                     </h2>
@@ -683,7 +690,7 @@ export default function SettingsPage() {
               {/* Booking Webhook URL */}
               <Surface className="p-5">
                 <div className="mb-2 flex items-center gap-2">
-                  <Webhook className="h-4 w-4 text-[#7C3AED]" />
+                  <Webhook className="h-4 w-4 text-[#15803D]" />
                   <h2 className="text-sm font-semibold text-[#0F172A]">
                     Booking Webhook URL
                   </h2>
@@ -748,7 +755,7 @@ export default function SettingsPage() {
                   </div>
 
                   {teaserModeEnabled && (
-                    <div className="mt-4 rounded-lg border border-indigo-200 bg-white p-3.5 text-center shadow-sm">
+                    <div className="mt-4 rounded-lg border border-emerald-200 bg-white p-3.5 text-center shadow-sm">
                       <div className="text-xs font-semibold text-[#0F172A]">
                         {fomoHeadline ||
                           'Unlock your full 4-Phase Career GPS & ATS-ready DOCX'}
@@ -757,7 +764,7 @@ export default function SettingsPage() {
                         {ctaSubtext ||
                           'Book your free 1-on-1 strategy session or connect on WhatsApp to unlock all line-by-line bullet rewrites and your updated ATS resume.'}
                       </p>
-                      <div className="mt-2.5 inline-flex rounded-lg bg-[#6366F1] px-3 py-1.5 text-[11px] font-medium text-white">
+                      <div className="mt-2.5 inline-flex rounded-lg bg-[#15803D] px-3 py-1.5 text-[11px] font-medium text-white">
                         {fomoCtaLabel || 'Book 15-Min Strategy Call to Unlock'}
                       </div>
                     </div>
@@ -772,7 +779,7 @@ export default function SettingsPage() {
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-[#E2E8F0] pb-4">
               <div>
                 <div className="flex items-center gap-2">
-                  <MessageSquare className="h-4 w-4 text-[#6366F1]" />
+                  <MessageSquare className="h-4 w-4 text-[#15803D]" />
                   <h2 className="text-sm font-semibold text-[#0F172A]">
                     WhatsApp &amp; Email Templates
                   </h2>
@@ -846,7 +853,7 @@ export default function SettingsPage() {
                           [key]: { ...prev[key], label: e.target.value },
                         }))
                       }
-                      className="h-7 flex-1 rounded border border-[#E2E8F0] bg-white px-2 text-xs font-semibold text-[#0F172A] focus:border-[#6366F1] focus:outline-none"
+                      className="h-7 flex-1 rounded border border-[#E2E8F0] bg-white px-2 text-xs font-semibold text-[#0F172A] focus:border-[#15803D] focus:outline-none"
                     />
                     <select
                       value={tpl.channel || 'WhatsApp'}
@@ -888,7 +895,7 @@ export default function SettingsPage() {
                         }))
                       }
                       placeholder="Email subject line…"
-                      className="h-7 w-full rounded border border-[#E2E8F0] bg-white px-2 text-[11px] text-slate-700 focus:border-[#6366F1] focus:outline-none"
+                      className="h-7 w-full rounded border border-[#E2E8F0] bg-white px-2 text-[11px] text-slate-700 focus:border-[#15803D] focus:outline-none"
                     />
                   )}
 
@@ -901,7 +908,7 @@ export default function SettingsPage() {
                         [key]: { ...prev[key], body: e.target.value },
                       }))
                     }
-                    className="w-full rounded-lg border border-[#E2E8F0] bg-white p-2.5 text-xs leading-relaxed text-[#0F172A] focus:border-[#6366F1] focus:outline-none"
+                    className="w-full rounded-lg border border-[#E2E8F0] bg-white p-2.5 text-xs leading-relaxed text-[#0F172A] focus:border-[#15803D] focus:outline-none"
                   />
                 </div>
               ))}
@@ -940,7 +947,7 @@ export default function SettingsPage() {
                   aria-checked={autoSyncFx}
                   onClick={() => setAutoSyncFx((v) => !v)}
                   className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors ${
-                    autoSyncFx ? 'bg-[#6366F1]' : 'bg-slate-300'
+                    autoSyncFx ? 'bg-[#15803D]' : 'bg-slate-300'
                   }`}
                 >
                   <span
@@ -970,7 +977,7 @@ export default function SettingsPage() {
                       onChange={(e) => setManualFxRate(e.target.value)}
                       disabled={autoSyncFx}
                       placeholder="94"
-                      className="font-mono-num h-9 w-28 rounded-lg border border-[#E2E8F0] px-2.5 text-sm text-[#0F172A] focus:border-[#6366F1] focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+                      className="font-mono-num h-9 w-28 rounded-lg border border-[#E2E8F0] px-2.5 text-sm text-[#0F172A] focus:border-[#15803D] focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
                     />
                     <span className="text-xs text-slate-400">/ USD</span>
                   </div>
@@ -1001,7 +1008,7 @@ export default function SettingsPage() {
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E2E8F0] pb-4">
               <div>
                 <div className="flex items-center gap-2">
-                  <Share2 className="h-4 w-4 text-[#6366F1]" />
+                  <Share2 className="h-4 w-4 text-[#15803D]" />
                   <h2 className="text-sm font-semibold text-[#0F172A]">
                     Social Media &amp; Community Links
                   </h2>
@@ -1029,7 +1036,7 @@ export default function SettingsPage() {
                       }))
                     }
                     className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors ${
-                      socialLinksConfig.enabled ? 'bg-[#6366F1]' : 'bg-slate-300'
+                      socialLinksConfig.enabled ? 'bg-[#15803D]' : 'bg-slate-300'
                     }`}
                   >
                     <span
@@ -1048,7 +1055,7 @@ export default function SettingsPage() {
             <div className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-4">
               <div className="mb-3 flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
-                  <Users className="h-4 w-4 text-[#6366F1]" />
+                  <Users className="h-4 w-4 text-[#15803D]" />
                   <span className="text-xs font-semibold text-[#0F172A]">
                     Community CTA Row
                   </span>
@@ -1065,7 +1072,7 @@ export default function SettingsPage() {
                   }
                   className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors ${
                     socialLinksConfig.communityEnabled
-                      ? 'bg-[#6366F1]'
+                      ? 'bg-[#15803D]'
                       : 'bg-slate-300'
                   }`}
                 >
@@ -1094,7 +1101,7 @@ export default function SettingsPage() {
                       }))
                     }
                     placeholder="Join Career GPS Community"
-                    className="h-8 w-full rounded-lg border border-[#E2E8F0] bg-white px-2.5 text-xs focus:border-[#6366F1] focus:outline-none"
+                    className="h-8 w-full rounded-lg border border-[#E2E8F0] bg-white px-2.5 text-xs focus:border-[#15803D] focus:outline-none"
                   />
                 </div>
                 <div>
@@ -1111,7 +1118,7 @@ export default function SettingsPage() {
                       }))
                     }
                     placeholder="https://chat.whatsapp.com/..."
-                    className="h-8 w-full rounded-lg border border-[#E2E8F0] bg-white px-2.5 text-xs focus:border-[#6366F1] focus:outline-none"
+                    className="h-8 w-full rounded-lg border border-[#E2E8F0] bg-white px-2.5 text-xs focus:border-[#15803D] focus:outline-none"
                   />
                 </div>
               </div>
@@ -1151,7 +1158,7 @@ export default function SettingsPage() {
                             updateSocialLink(item.id, { enabled: !item.enabled })
                           }
                           className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors ${
-                            item.enabled ? 'bg-[#6366F1]' : 'bg-slate-300'
+                            item.enabled ? 'bg-[#15803D]' : 'bg-slate-300'
                           }`}
                         >
                           <span
@@ -1181,7 +1188,7 @@ export default function SettingsPage() {
                             updateSocialLink(item.id, { label: e.target.value })
                           }
                           placeholder="Label"
-                          className="h-8 w-full rounded-lg border border-[#E2E8F0] bg-white px-2.5 text-xs font-medium text-[#0F172A] focus:border-[#6366F1] focus:outline-none"
+                          className="h-8 w-full rounded-lg border border-[#E2E8F0] bg-white px-2.5 text-xs font-medium text-[#0F172A] focus:border-[#15803D] focus:outline-none"
                         />
                       </div>
 
@@ -1194,7 +1201,7 @@ export default function SettingsPage() {
                             updateSocialLink(item.id, { url: e.target.value })
                           }
                           placeholder="https://..."
-                          className="h-8 w-full rounded-lg border border-[#E2E8F0] bg-white px-2.5 text-xs focus:border-[#6366F1] focus:outline-none"
+                          className="h-8 w-full rounded-lg border border-[#E2E8F0] bg-white px-2.5 text-xs focus:border-[#15803D] focus:outline-none"
                         />
                       </div>
 
@@ -1205,7 +1212,7 @@ export default function SettingsPage() {
                           onChange={(e) =>
                             updateSocialLink(item.id, { icon: e.target.value })
                           }
-                          className="h-8 w-full rounded-lg border border-[#E2E8F0] bg-white px-2 text-xs text-slate-700 focus:border-[#6366F1] focus:outline-none"
+                          className="h-8 w-full rounded-lg border border-[#E2E8F0] bg-white px-2 text-xs text-slate-700 focus:border-[#15803D] focus:outline-none"
                         >
                           <option value="linkedin">linkedin</option>
                           <option value="instagram">instagram</option>
@@ -1226,7 +1233,7 @@ export default function SettingsPage() {
                             })
                           }
                           placeholder="Custom logo PNG/JPG URL"
-                          className="h-8 min-w-0 flex-1 rounded-lg border border-[#E2E8F0] bg-white px-2 text-[11px] focus:border-[#6366F1] focus:outline-none"
+                          className="h-8 min-w-0 flex-1 rounded-lg border border-[#E2E8F0] bg-white px-2 text-[11px] focus:border-[#15803D] focus:outline-none"
                         />
                         {item.logoUrl && (
                           <button

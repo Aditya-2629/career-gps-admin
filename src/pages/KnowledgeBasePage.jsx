@@ -152,7 +152,7 @@ export default function KnowledgeBasePage() {
                   value={newRole}
                   onChange={(e) => setNewRole(e.target.value)}
                   placeholder="e.g. Senior Product Manager"
-                  className="h-8 w-full rounded-lg border border-[#E2E8F0] px-3 text-xs focus:border-[#6366F1] focus:outline-none"
+                  className="h-8 w-full rounded-lg border border-[#E2E8F0] px-3 text-xs focus:border-[#15803D] focus:outline-none"
                 />
               </div>
               <div>
@@ -162,7 +162,7 @@ export default function KnowledgeBasePage() {
                 <select
                   value={newCategory}
                   onChange={(e) => setNewCategory(e.target.value)}
-                  className="h-8 w-full rounded-lg border border-[#E2E8F0] bg-white px-3 text-xs focus:border-[#6366F1] focus:outline-none"
+                  className="h-8 w-full rounded-lg border border-[#E2E8F0] bg-white px-3 text-xs focus:border-[#15803D] focus:outline-none"
                 >
                   <option value="bullet_rewrite">Bullet Rewrite</option>
                   <option value="linkedin_hook">LinkedIn Hook</option>
@@ -181,7 +181,7 @@ export default function KnowledgeBasePage() {
                 value={newPrompt}
                 onChange={(e) => setNewPrompt(e.target.value)}
                 placeholder="Original weak bullet or pattern…"
-                className="h-8 w-full rounded-lg border border-[#E2E8F0] px-3 text-xs focus:border-[#6366F1] focus:outline-none"
+                className="h-8 w-full rounded-lg border border-[#E2E8F0] px-3 text-xs focus:border-[#15803D] focus:outline-none"
               />
             </div>
             <div>
@@ -194,7 +194,7 @@ export default function KnowledgeBasePage() {
                 value={newExample}
                 onChange={(e) => setNewExample(e.target.value)}
                 placeholder="Approved high-impact rewrite…"
-                className="w-full rounded-lg border border-[#E2E8F0] p-3 text-xs focus:border-[#6366F1] focus:outline-none"
+                className="w-full rounded-lg border border-[#E2E8F0] p-3 text-xs focus:border-[#15803D] focus:outline-none"
               />
             </div>
             <div className="flex justify-end gap-2">
@@ -239,7 +239,7 @@ export default function KnowledgeBasePage() {
                 className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-3.5"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <Badge tone="indigo">{ins.role || ins.category || 'Insight'}</Badge>
+                  <Badge tone="emerald">{ins.role || ins.category || 'Insight'}</Badge>
                   <span className="font-mono-num text-[11px] text-slate-400">
                     {formatDate(ins.createdAt)}
                   </span>
@@ -328,7 +328,7 @@ export default function KnowledgeBasePage() {
                             className="cursor-pointer rounded border border-[#E2E8F0] bg-white p-1 text-slate-600 hover:bg-slate-50"
                             title="Edit"
                           >
-                            <Edit3 className="h-3.5 w-3.5 text-[#6366F1]" />
+                            <Edit3 className="h-3.5 w-3.5 text-[#15803D]" />
                           </button>
                           <button
                             type="button"

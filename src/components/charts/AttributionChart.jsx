@@ -15,7 +15,7 @@ import { formatNumber, formatPct } from '../../lib/format';
 function AttributionTooltip({ active, payload, label }) {
   if (!active || !payload?.length) return null;
   return (
-    <div className="rounded-lg border border-slate-700 bg-[#0F172A] px-3 py-2 text-xs text-white shadow-lg">
+    <div className="rounded-lg border border-[#152E22] bg-[#0B1A13] px-3 py-2 text-xs text-white shadow-xl">
       <div className="mb-1 font-medium text-slate-300">{label}</div>
       {payload.map((entry) => (
         <div
@@ -112,9 +112,11 @@ export default function AttributionChart({ data = [], loading = false }) {
                 <Bar
                   dataKey="visits"
                   name="Visits"
-                  fill="#6366F1"
+                  fill="#15803D"
                   radius={[4, 4, 0, 0]}
                   barSize={14}
+                  isAnimationActive={true}
+                  animationDuration={650}
                 />
                 <Bar
                   dataKey="leads"
@@ -122,6 +124,8 @@ export default function AttributionChart({ data = [], loading = false }) {
                   fill="#0EA5E9"
                   radius={[4, 4, 0, 0]}
                   barSize={14}
+                  isAnimationActive={true}
+                  animationDuration={650}
                 />
                 <Bar
                   dataKey="callsBooked"
@@ -129,6 +133,8 @@ export default function AttributionChart({ data = [], loading = false }) {
                   fill="#10B981"
                   radius={[4, 4, 0, 0]}
                   barSize={14}
+                  isAnimationActive={true}
+                  animationDuration={650}
                 />
               </BarChart>
             </ResponsiveContainer>

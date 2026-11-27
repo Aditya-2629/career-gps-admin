@@ -29,6 +29,8 @@ import {
   ErrorBanner,
 } from '../components/ui/Primitives';
 import InfoTooltip from '../components/ui/InfoTooltip';
+import CountUp from '../components/motion/CountUp';
+import SpotlightCard from '../components/motion/SpotlightCard';
 import TrafficFunnelDiagram from '../components/charts/TrafficFunnelDiagram';
 import CostTrendChart from '../components/charts/CostTrendChart';
 import ModelBreakdownDonut from '../components/charts/ModelBreakdownDonut';
@@ -56,9 +58,14 @@ function KpiItem({
   icon: Icon,
   toneClass,
   loading,
+  numericValue,
+  prefix,
+  suffix,
+  decimals = 0,
+  pulse = false,
 }) {
   return (
-    <Surface className="p-4">
+    <SpotlightCard className="p-4">
       {loading ? (
         <div className="space-y-2">
           <Skeleton className="h-3.5 w-24" />
@@ -72,10 +79,28 @@ function KpiItem({
               <span>{label}</span>
               {tooltip && <InfoTooltip text={tooltip} label={label} />}
             </span>
-            <Icon className={`h-4 w-4 shrink-0 ${toneClass}`} />
+            <div className="relative flex items-center justify-center">
+              {pulse && (
+                <motion.span
+                  animate={{ scale: [1, 2.3], opacity: [0.85, 0] }}
+                  transition={{ duration: 1.8, repeat: Infinity, ease: 'easeOut' }}
+                  className="absolute -inset-1 rounded-full bg-[#10B981]"
+                />
+              )}
+              <Icon className={`relative z-10 h-4 w-4 shrink-0 ${toneClass}`} />
+            </div>
           </div>
           <div className="font-mono-num mt-1.5 text-xl font-semibold tracking-tight text-[#0F172A]">
-            {value}
+            {numericValue !== undefined && numericValue !== null ? (
+              <CountUp
+                value={numericValue}
+                prefix={prefix}
+                suffix={suffix}
+                decimals={decimals}
+              />
+            ) : (
+              value
+            )}
           </div>
           {subtext && (
             <div className="font-mono-num mt-1 text-[11px] text-slate-500">
@@ -84,7 +109,7 @@ function KpiItem({
           )}
         </>
       )}
-    </Surface>
+    </SpotlightCard>
   );
 }
 
@@ -431,9 +456,9 @@ export default function OverviewPage() {
         <button
           type="button"
           onClick={() => navigate('/candidates?preset=calls_booked')}
-          className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-violet-200 bg-violet-50 px-3 py-1.5 text-xs font-medium text-violet-800 transition-colors hover:bg-violet-100"
+          className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-medium text-emerald-800 transition-colors hover:bg-emerald-100"
         >
-          <PhoneCall className="h-3.5 w-3.5 text-[#7C3AED]" />
+          <PhoneCall className="h-3.5 w-3.5 text-[#15803D]" />
           <span className="font-mono-num font-semibold">
             {formatNumber(callsBookedUnlockPending)}
           </span>
@@ -478,24 +503,28 @@ export default function OverviewPage() {
           loading={loading}
           label="Active Now"
           tooltip="Visitors who sent an active heartbeat on the Career GPS app in the last 5 minutes."
+          numericValue={activeNow}
           value={formatNumber(activeNow)}
           subtext="Last 5m heartbeats"
           icon={Activity}
           toneClass="text-[#10B981]"
+          pulse={activeNow > 0}
         />
         <KpiItem
           loading={loading}
           label="Visits Today"
+          numericValue={visitsToday}
           value={formatNumber(visitsToday)}
           subtext={
             posthogConfigured ? 'PostHog Verified' : 'DailyAnalyticsSummary'
           }
           icon={Users}
-          toneClass="text-[#6366F1]"
+          toneClass="text-[#15803D]"
         />
         <KpiItem
           loading={loading}
           label="Completed Reports"
+          numericValue={completedCount}
           value={formatNumber(completedCount)}
           subtext={`Of ${formatNumber(totalLeads)} total users`}
           icon={FileCheck2}
@@ -505,6 +534,9 @@ export default function OverviewPage() {
           loading={loading}
           label="Drop-off Rate"
           tooltip="Percentage of today's visitors who left the assessment before generating their final report."
+          numericValue={dropOffRate}
+          suffix="%"
+          decimals={1}
           value={formatPct(dropOffRate)}
           subtext="Pre-completion exit"
           icon={TrendingDown}
@@ -513,14 +545,18 @@ export default function OverviewPage() {
         <KpiItem
           loading={loading}
           label="Calls Scheduled"
+          numericValue={callsBooked}
           value={formatNumber(callsBooked)}
           subtext="Pipeline scheduled"
           icon={PhoneCall}
-          toneClass="text-[#7C3AED]"
+          toneClass="text-[#10B981]"
         />
         <KpiItem
           loading={loading}
           label={isOrOnly ? "Today's LLM Spend (OR)" : "Today's Total Spend"}
+          numericValue={todaySpendUsd}
+          prefix="$"
+          decimals={3}
           value={formatUsd(todaySpendUsd, 3)}
           subtext={
             isOrOnly
@@ -537,7 +573,7 @@ export default function OverviewPage() {
         <Surface className="p-4 lg:col-span-7">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2">
-              <Wallet className="h-4 w-4 text-[#6366F1]" />
+              <Wallet className="h-4 w-4 text-[#15803D]" />
               <span className="text-xs font-semibold text-[#0F172A]">
                 {isOrOnly
                   ? 'OpenRouter Credit Runway'
@@ -569,7 +605,7 @@ export default function OverviewPage() {
           <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3">
             <div className="flex items-center gap-2 text-xs text-slate-600">
               <span>Monthly Budget Estimator:</span>
-              <span className="font-mono-num font-semibold text-[#6366F1]">
+              <span className="font-mono-num font-semibold text-[#15803D]">
                 {formatNumber(estMonthlyLeads)} leads/mo
               </span>
             </div>
@@ -581,14 +617,14 @@ export default function OverviewPage() {
               step={50}
               value={estMonthlyLeads}
               onChange={(e) => setEstMonthlyLeads(Number(e.target.value))}
-              className="w-44 cursor-pointer accent-[#6366F1] focus:outline-none"
+              className="w-44 cursor-pointer accent-[#15803D] focus:outline-none"
             />
 
             <div className="font-mono-num flex items-center gap-1.5 text-xs font-semibold text-[#0F172A]">
               <span>
                 Est: {formatUsd(estMonthlyUsd, 2)} / {formatInr(estMonthlyUsd, 0)}
               </span>
-              <span className="rounded bg-indigo-50 px-1.5 py-0.5 text-[11px] font-medium text-indigo-700">
+              <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[11px] font-medium text-emerald-800">
                 (@ {formatInr(effectiveUnitCost, 2)}/lead)
               </span>
             </div>
@@ -610,7 +646,7 @@ export default function OverviewPage() {
               {formatNumber(stageCounts.new)}
             </span>
           </span>
-          <span className="inline-flex items-center gap-1.5 rounded-md border border-violet-200 bg-violet-50 px-2.5 py-1 text-xs text-violet-700">
+          <span className="inline-flex items-center gap-1.5 rounded-md border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs text-emerald-800">
             <span>Call Booked</span>
             <span className="font-mono-num font-semibold">
               {formatNumber(stageCounts.callBooked)}
@@ -633,7 +669,7 @@ export default function OverviewPage() {
 
       {/* Funnel + Daily Trend */}
       <div className="grid gap-4 xl:grid-cols-12">
-        <div className="xl:col-span-5">
+        <div className="min-w-0 xl:col-span-5">
           <TrafficFunnelDiagram
             loading={loading}
             funnelData={mappedFunnel}
@@ -645,7 +681,7 @@ export default function OverviewPage() {
             }
           />
         </div>
-        <div className="xl:col-span-7">
+        <div className="min-w-0 xl:col-span-7">
           <CostTrendChart
             loading={loading}
             data={chartSeries}
@@ -656,21 +692,27 @@ export default function OverviewPage() {
       </div>
 
       {/* Model Spend & Pipeline Stage Donuts */}
-      <ModelBreakdownDonut
-        loading={loading}
-        modelSpend={modelSpend}
-        bottleneckSplit={bottleneckSplit}
-      />
+      <div className="min-w-0">
+        <ModelBreakdownDonut
+          loading={loading}
+          modelSpend={modelSpend}
+          bottleneckSplit={bottleneckSplit}
+        />
+      </div>
 
       {/* UTM Attribution & Missing Skills Heatmap */}
       <div className="grid gap-4 lg:grid-cols-2">
-        <AttributionChart loading={loading} data={attribution} />
-        <SkillGapHeatmap
-          loading={loading}
-          data={skillGaps}
-          selectedRole={skillRole}
-          onRoleChange={setSkillRole}
-        />
+        <div className="min-w-0">
+          <AttributionChart loading={loading} data={attribution} />
+        </div>
+        <div className="min-w-0">
+          <SkillGapHeatmap
+            loading={loading}
+            data={skillGaps}
+            selectedRole={skillRole}
+            onRoleChange={setSkillRole}
+          />
+        </div>
       </div>
 
       {/* Ghost Leads Monitor */}

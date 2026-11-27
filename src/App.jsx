@@ -9,6 +9,7 @@ import TelemetryPage from './pages/TelemetryPage';
 import MarketEnginePage from './pages/MarketEnginePage';
 import KnowledgeBasePage from './pages/KnowledgeBasePage';
 import SettingsPage from './pages/SettingsPage';
+import { ToastProvider } from './components/ui/ToastProvider';
 
 function RequireAuth({ children }) {
   const token = getAuthToken();
@@ -28,33 +29,35 @@ function PublicOnly({ children }) {
 
 export default function App() {
   return (
-    <BrowserRouter>
-      <Routes>
-        <Route
-          path="/login"
-          element={
-            <PublicOnly>
-              <LoginPage />
-            </PublicOnly>
-          }
-        />
-        <Route
-          path="/"
-          element={
-            <RequireAuth>
-              <AdminShell />
-            </RequireAuth>
-          }
-        >
-          <Route index element={<OverviewPage />} />
-          <Route path="candidates" element={<CandidatesCRMPage />} />
-          <Route path="telemetry" element={<TelemetryPage />} />
-          <Route path="market-engine" element={<MarketEnginePage />} />
-          <Route path="knowledge-base" element={<KnowledgeBasePage />} />
-          <Route path="settings" element={<SettingsPage />} />
-        </Route>
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
-    </BrowserRouter>
+    <ToastProvider>
+      <BrowserRouter>
+        <Routes>
+          <Route
+            path="/login"
+            element={
+              <PublicOnly>
+                <LoginPage />
+              </PublicOnly>
+            }
+          />
+          <Route
+            path="/"
+            element={
+              <RequireAuth>
+                <AdminShell />
+              </RequireAuth>
+            }
+          >
+            <Route index element={<OverviewPage />} />
+            <Route path="candidates" element={<CandidatesCRMPage />} />
+            <Route path="telemetry" element={<TelemetryPage />} />
+            <Route path="market-engine" element={<MarketEnginePage />} />
+            <Route path="knowledge-base" element={<KnowledgeBasePage />} />
+            <Route path="settings" element={<SettingsPage />} />
+          </Route>
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </BrowserRouter>
+    </ToastProvider>
   );
 }

@@ -37,6 +37,8 @@ import {
   ErrorBanner,
 } from '../components/ui/Primitives';
 import InfoTooltip from '../components/ui/InfoTooltip';
+import CountUp from '../components/motion/CountUp';
+import SpotlightCard from '../components/motion/SpotlightCard';
 import ModelSwitcherCard, {
   PIPELINE_TASKS,
   CORE_PIPELINE_TASKS,
@@ -315,7 +317,7 @@ export default function TelemetryPage() {
 
       {/* Top Cards */}
       <div className="grid gap-4 md:grid-cols-3">
-        <Surface className="p-5">
+        <SpotlightCard className="p-5">
           {loading ? (
             <Skeleton className="h-24 w-full" />
           ) : (
@@ -336,11 +338,11 @@ export default function TelemetryPage() {
                     }
                   />
                 </span>
-                <Wallet className="h-4 w-4 text-[#6366F1]" />
+                <Wallet className="h-4 w-4 text-[#15803D]" />
               </div>
               <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
                 <div className="font-mono-num text-2xl font-semibold text-[#0F172A]">
-                  {formatUsd(remainingUsd, 2)}
+                  <CountUp value={remainingUsd} prefix="$" decimals={2} />
                 </div>
                 <CostModeToggle />
               </div>
@@ -350,7 +352,7 @@ export default function TelemetryPage() {
                   ? `~${formatNumber(runwayCandidates)} candidates runway`
                   : '— runway'}
               </div>
-              <div className="font-mono-num mt-1 text-[11px] text-indigo-600">
+              <div className="font-mono-num mt-1 text-[11px] text-emerald-700">
                 {(!hasDraftModelChanges &&
                 ((isOrOnly && realOrAvgUsd > 0) ||
                   (!isOrOnly && realTotalAvgUsd > 0)))
@@ -375,14 +377,14 @@ export default function TelemetryPage() {
                   step={50}
                   value={estMonthlyLeads}
                   onChange={(e) => setEstMonthlyLeads(Number(e.target.value))}
-                  className="mt-1.5 w-full cursor-pointer accent-[#6366F1] focus:outline-none"
+                  className="mt-1.5 w-full cursor-pointer accent-[#15803D] focus:outline-none"
                 />
               </div>
             </>
           )}
-        </Surface>
+        </SpotlightCard>
 
-        <Surface className="p-5">
+        <SpotlightCard className="p-5">
           {loading ? (
             <Skeleton className="h-20 w-full" />
           ) : (
@@ -398,7 +400,7 @@ export default function TelemetryPage() {
                 <Zap className="h-4 w-4 text-[#10B981]" />
               </div>
               <div className="font-mono-num mt-2 text-2xl font-semibold text-[#0F172A]">
-                {formatNumber(totalCalls)}
+                <CountUp value={totalCalls} />
               </div>
               <div className="font-mono-num mt-1 text-xs text-slate-500">
                 P50: {totalCalls > 0 ? summary.p50LatencySec || '—' : '—'} ·
@@ -406,9 +408,9 @@ export default function TelemetryPage() {
               </div>
             </>
           )}
-        </Surface>
+        </SpotlightCard>
 
-        <Surface className="p-5">
+        <SpotlightCard className="p-5">
           {loading ? (
             <Skeleton className="h-20 w-full" />
           ) : (
@@ -424,14 +426,14 @@ export default function TelemetryPage() {
                 <ShieldAlert className="h-4 w-4 text-[#F43F5E]" />
               </div>
               <div className="font-mono-num mt-2 text-2xl font-semibold text-[#0F172A]">
-                {formatNumber(fallbacks?.totalFailedRuns ?? 0)}
+                <CountUp value={fallbacks?.totalFailedRuns ?? 0} />
               </div>
               <div className="font-mono-num mt-1 text-xs text-slate-500">
                 Out of {formatNumber(fallbacks?.totalRunsCount ?? 0)} total runs
               </div>
             </>
           )}
-        </Surface>
+        </SpotlightCard>
       </div>
 
       {/* Active AI Pipeline & Model Switcher */}
@@ -482,7 +484,7 @@ export default function TelemetryPage() {
           )}
         </Surface>
 
-        <Surface className="p-5 lg:col-span-7">
+        <Surface className="min-w-0 p-5 lg:col-span-7">
           <h2 className="text-sm font-semibold text-[#0F172A]">
             Average Model Latency
           </h2>
@@ -516,8 +518,8 @@ export default function TelemetryPage() {
                   />
                   <Tooltip
                     contentStyle={{
-                      backgroundColor: '#0F172A',
-                      borderColor: '#334155',
+                      backgroundColor: '#0B1A13',
+                      borderColor: '#152E22',
                       borderRadius: '8px',
                       color: '#fff',
                       fontSize: '12px',
@@ -526,9 +528,11 @@ export default function TelemetryPage() {
                   <Bar
                     dataKey="latencyMs"
                     name="Avg Latency (ms)"
-                    fill="#6366F1"
+                    fill="#15803D"
                     radius={[4, 4, 0, 0]}
                     barSize={28}
+                    isAnimationActive={true}
+                    animationDuration={650}
                   />
                 </BarChart>
               </ResponsiveContainer>
@@ -546,7 +550,7 @@ export default function TelemetryPage() {
       {/* API Key Pools Link (Single source of truth on Market & Keys) */}
       <Surface className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5">
         <div className="flex items-center gap-2 text-xs text-slate-600">
-          <KeyRound className="h-4 w-4 text-[#7C3AED]" />
+          <KeyRound className="h-4 w-4 text-[#15803D]" />
           <span>
             Manage Multi-Provider API Key Pools (OpenRouter, Groq, Gemini,
             Apify) and Round-Robin toggles

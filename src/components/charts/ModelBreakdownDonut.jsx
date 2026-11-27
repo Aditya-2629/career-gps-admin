@@ -10,13 +10,13 @@ import { Surface, EmptyState, Skeleton } from '../ui/Primitives';
 import { formatNumber, formatUsd, formatInr } from '../../lib/format';
 import { PieChart as PieIcon } from 'lucide-react';
 
-const PALETTE = ['#6366F1', '#7C3AED', '#0EA5E9', '#10B981', '#F59E0B', '#F43F5E'];
+const PALETTE = ['#15803D', '#10B981', '#0D9488', '#0EA5E9', '#F59E0B', '#F43F5E'];
 
 function DonutTooltip({ active, payload, isCurrency }) {
   if (!active || !payload?.length) return null;
   const item = payload[0];
   return (
-    <div className="rounded-lg border border-slate-700 bg-[#0F172A] px-3 py-1.5 text-xs text-white shadow-lg">
+    <div className="rounded-lg border border-[#152E22] bg-[#0B1A13] px-3 py-1.5 text-xs text-white shadow-xl">
       <div className="font-medium text-slate-200">{item.name}</div>
       <div className="font-mono-num mt-0.5 font-semibold">
         {isCurrency
@@ -54,6 +54,8 @@ function DonutBlock({ title, subtitle, items, isCurrency = false }) {
                   innerRadius={48}
                   outerRadius={74}
                   paddingAngle={2}
+                  isAnimationActive={true}
+                  animationDuration={650}
                 >
                   {valid.map((_, idx) => (
                     <Cell

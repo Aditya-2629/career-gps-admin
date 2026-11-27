@@ -66,7 +66,7 @@ export function CostModeToggle({ size = 'sm', className = '' }) {
         onClick={() => setCostMode(COST_MODES.OPENROUTER)}
         className={`cursor-pointer rounded-md px-2.5 py-1 font-medium transition-all ${
           mode === COST_MODES.OPENROUTER
-            ? 'bg-white font-semibold text-[#6366F1] shadow-xs'
+            ? 'bg-white font-semibold text-[#15803D] shadow-xs'
             : 'text-slate-600 hover:text-slate-900'
         }`}
         title="Show only OpenRouter LLM costs (excluding Apify & free-tier Groq)"
@@ -78,7 +78,7 @@ export function CostModeToggle({ size = 'sm', className = '' }) {
         onClick={() => setCostMode(COST_MODES.COMPLETE)}
         className={`cursor-pointer rounded-md px-2.5 py-1 font-medium transition-all ${
           mode === COST_MODES.COMPLETE
-            ? 'bg-white font-semibold text-[#6366F1] shadow-xs'
+            ? 'bg-white font-semibold text-[#15803D] shadow-xs'
             : 'text-slate-600 hover:text-slate-900'
         }`}
         title="Show full combined costs (OpenRouter + Apify + Groq)"

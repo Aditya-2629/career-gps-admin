@@ -134,7 +134,7 @@ export default function KeyPoolMatrix({ pools = null, loading = false, onRefresh
     <Surface className="overflow-hidden">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E2E8F0] px-5 py-3.5">
         <div className="flex items-center gap-2">
-          <KeyRound className="h-4 w-4 text-[#7C3AED]" />
+          <KeyRound className="h-4 w-4 text-[#15803D]" />
           <div>
             <h2 className="text-sm font-semibold text-[#0F172A]">
               API Key Pool &amp; Round-Robin Matrix
@@ -205,7 +205,7 @@ export default function KeyPoolMatrix({ pools = null, loading = false, onRefresh
               <select
                 value={newProvider}
                 onChange={(e) => setNewProvider(e.target.value)}
-                className="h-8 w-full rounded-lg border border-[#E2E8F0] bg-white px-2.5 text-xs text-[#0F172A] focus:border-[#6366F1] focus:outline-none"
+                className="h-8 w-full rounded-lg border border-[#E2E8F0] bg-white px-2.5 text-xs text-[#0F172A] focus:border-[#15803D] focus:outline-none"
               >
                 <option value="openrouter">OpenRouter</option>
                 <option value="groq">Groq</option>
@@ -223,7 +223,7 @@ export default function KeyPoolMatrix({ pools = null, loading = false, onRefresh
                 value={rawKeysText}
                 onChange={(e) => setRawKeysText(e.target.value)}
                 placeholder="sk-or-v1-..., sk-or-v1-..."
-                className="font-mono-num w-full rounded-lg border border-[#E2E8F0] bg-white p-2 text-xs text-[#0F172A] focus:border-[#6366F1] focus:outline-none"
+                className="font-mono-num w-full rounded-lg border border-[#E2E8F0] bg-white p-2 text-xs text-[#0F172A] focus:border-[#15803D] focus:outline-none"
               />
             </div>
           </div>
@@ -302,7 +302,7 @@ export default function KeyPoolMatrix({ pools = null, loading = false, onRefresh
                         {item.maskedKey}
                       </td>
                       <td className="px-4 py-2.5">
-                        <Badge tone={isDb ? 'indigo' : 'neutral'}>
+                        <Badge tone={isDb ? 'emerald' : 'neutral'}>
                           {isDb ? 'DB' : 'ENV'}
                         </Badge>
                       </td>

@@ -16,7 +16,7 @@ function SkillTooltip({ active, payload }) {
   if (!active || !payload?.length) return null;
   const item = payload[0]?.payload;
   return (
-    <div className="rounded-lg border border-slate-700 bg-[#0F172A] px-3 py-2 text-xs text-white shadow-lg">
+    <div className="rounded-lg border border-[#152E22] bg-[#0B1A13] px-3 py-2 text-xs text-white shadow-xl">
       <div className="font-medium text-slate-200">{item?.skill}</div>
       <div className="font-mono-num mt-0.5 text-slate-300">
         Missing in <strong className="text-white">{formatNumber(item?.count)}</strong>{' '}
@@ -93,7 +93,7 @@ export default function SkillGapHeatmap({
             if (onRoleChange) onRoleChange(e.target.value);
             else setLocalRole(e.target.value);
           }}
-          className="h-8 rounded-lg border border-[#E2E8F0] bg-white px-2.5 text-xs text-slate-700 focus:border-[#6366F1] focus:outline-none"
+          className="h-8 rounded-lg border border-[#E2E8F0] bg-white px-2.5 text-xs text-slate-700 focus:border-[#15803D] focus:outline-none"
         >
           <option value="">All Target Roles</option>
           {roleOptions.map((r) => (
@@ -140,9 +140,11 @@ export default function SkillGapHeatmap({
               <Tooltip content={<SkillTooltip />} />
               <Bar
                 dataKey="count"
-                fill="#7C3AED"
+                fill="#15803D"
                 radius={[0, 4, 4, 0]}
                 barSize={14}
+                isAnimationActive={true}
+                animationDuration={650}
               />
             </BarChart>
           </ResponsiveContainer>

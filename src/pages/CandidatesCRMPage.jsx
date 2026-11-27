@@ -1,5 +1,7 @@
 import React, { useEffect, useState, useMemo, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { motion, AnimatePresence } from 'framer-motion';
+import { useToast } from '../components/ui/ToastProvider';
 import {
   useReactTable,
   getCoreRowModel,
@@ -56,6 +58,7 @@ const SMART_PRESETS = [
 
 export default function CandidatesCRMPage() {
   const [searchParams, setSearchParams] = useSearchParams();
+  const toast = useToast();
   const [leads, setLeads] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -321,13 +324,17 @@ export default function CandidatesCRMPage() {
 
   async function handleBulkUnlock() {
     if (selectedIdList.length === 0) return;
+    const count = selectedIdList.length;
     setBulkBusy(true);
     try {
       await Promise.allSettled(
         selectedIdList.map((id) => api.unlockLead(id))
       );
+      toast.success(`Successfully unlocked ${count} candidate report(s)!`, 'Bulk Unlock Complete');
       setSelectedIds({});
       await loadLeads();
+    } catch (err) {
+      toast.error('Failed to unlock selected leads', 'Bulk Action Error');
     } finally {
       setBulkBusy(false);
     }
@@ -335,13 +342,17 @@ export default function CandidatesCRMPage() {
 
   async function handleBulkMoveStage(targetStage) {
     if (!targetStage || selectedIdList.length === 0) return;
+    const count = selectedIdList.length;
     setBulkBusy(true);
     try {
       await Promise.allSettled(
         selectedIdList.map((id) => api.updateLead(id, { stage: targetStage }))
       );
+      toast.success(`Moved ${count} candidate(s) to "${targetStage}"`, 'Stage Updated');
       setSelectedIds({});
       await loadLeads();
+    } catch (err) {
+      toast.error('Failed to move candidates', 'Bulk Action Error');
     } finally {
       setBulkBusy(false);
     }
@@ -379,6 +390,7 @@ export default function CandidatesCRMPage() {
       new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8;' }),
       `selected-leads-${new Date().toISOString().slice(0, 10)}.csv`
     );
+    toast.info(`Exported ${chosen.length} selected candidate(s) to CSV`, 'Export Generated');
   }
 
   function resetFilters() {
@@ -420,7 +432,7 @@ export default function CandidatesCRMPage() {
                 }
               }}
               onClick={(e) => e.stopPropagation()}
-              className="accent-[#6366F1]"
+              className="accent-[#15803D]"
               aria-label="Select all visible rows"
             />
           );
@@ -438,7 +450,7 @@ export default function CandidatesCRMPage() {
                 }));
               }}
               onClick={(e) => e.stopPropagation()}
-              className="accent-[#6366F1]"
+              className="accent-[#15803D]"
               aria-label={`Select ${row.original.name || 'candidate'}`}
             />
           );
@@ -458,7 +470,7 @@ export default function CandidatesCRMPage() {
             .join('');
           return (
             <div className="flex items-center gap-2.5">
-              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-indigo-50 text-[11px] font-semibold text-[#6366F1]">
+              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-[11px] font-semibold text-[#15803D]">
                 {initials || 'C'}
               </div>
               <div className="min-w-0">
@@ -564,7 +576,7 @@ export default function CandidatesCRMPage() {
         cell: ({ getValue }) => {
           const val = getValue();
           return val ? (
-            <Badge tone="indigo">{val}</Badge>
+            <Badge tone="emerald">{val}</Badge>
           ) : (
             <span className="text-slate-400">—</span>
           );
@@ -594,8 +606,8 @@ export default function CandidatesCRMPage() {
           const val = String(getValue() || 'new').toLowerCase();
           const toneMap = {
             new: 'neutral',
-            scheduled: 'violet',
-            call_booked: 'violet',
+            scheduled: 'emerald',
+            call_booked: 'emerald',
             follow_up: 'amber',
             unlocked: 'sky',
             converted: 'emerald',
@@ -650,7 +662,7 @@ export default function CandidatesCRMPage() {
         header: 'Call Booked',
         cell: ({ getValue }) =>
           getValue() ? (
-            <Badge tone="violet">Booked</Badge>
+            <Badge tone="emerald">Booked</Badge>
           ) : (
             <span className="text-xs text-slate-400">No</span>
           ),
@@ -775,7 +787,7 @@ export default function CandidatesCRMPage() {
                         type="checkbox"
                         checked={col.getIsVisible()}
                         onChange={col.getToggleVisibilityHandler()}
-                        className="accent-[#6366F1]"
+                        className="accent-[#15803D]"
                       />
                       <span>
                         {typeof col.columnDef.header === 'string'
@@ -812,7 +824,7 @@ export default function CandidatesCRMPage() {
             onClick={() => applyPreset(p.id)}
             className={`cursor-pointer rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
               activePreset === p.id
-                ? 'border-[#6366F1] bg-[#6366F1] text-white'
+                ? 'border-[#15803D] bg-[#15803D] text-white'
                 : 'border-[#E2E8F0] bg-white text-slate-600 hover:bg-slate-50 hover:text-[#0F172A]'
             }`}
           >
@@ -831,14 +843,14 @@ export default function CandidatesCRMPage() {
               value={globalFilter}
               onChange={(e) => setGlobalFilter(e.target.value)}
               placeholder="Search name, email, phone, title, role…"
-              className="h-8 w-full rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] pr-2.5 pl-8 text-xs text-[#0F172A] placeholder:text-slate-400 focus:border-[#6366F1] focus:bg-white focus:outline-none"
+              className="h-8 w-full rounded-lg border border-[#E2E8F0] bg-[#F8FAF9] pr-2.5 pl-8 text-xs text-[#0F172A] placeholder:text-slate-400 focus:border-[#15803D] focus:bg-white focus:outline-none"
             />
           </div>
 
           <select
             value={roleFilter}
             onChange={(e) => setRoleFilter(e.target.value)}
-            className="h-8 rounded-lg border border-[#E2E8F0] bg-white px-2.5 text-xs text-slate-700 focus:border-[#6366F1] focus:outline-none"
+            className="h-8 rounded-lg border border-[#E2E8F0] bg-white px-2.5 text-xs text-slate-700 focus:border-[#15803D] focus:outline-none"
           >
             <option value="">All Target Roles</option>
             {uniqueRoles.map((r) => (
@@ -851,7 +863,7 @@ export default function CandidatesCRMPage() {
           <select
             value={scoreRange}
             onChange={(e) => setScoreRange(e.target.value)}
-            className="h-8 rounded-lg border border-[#E2E8F0] bg-white px-2.5 text-xs text-slate-700 focus:border-[#6366F1] focus:outline-none"
+            className="h-8 rounded-lg border border-[#E2E8F0] bg-white px-2.5 text-xs text-slate-700 focus:border-[#15803D] focus:outline-none"
           >
             <option value="all">All Scores</option>
             <option value="lt50">Score &lt; 50</option>
@@ -862,7 +874,7 @@ export default function CandidatesCRMPage() {
           <select
             value={phaseFilter}
             onChange={(e) => setPhaseFilter(e.target.value)}
-            className="h-8 rounded-lg border border-[#E2E8F0] bg-white px-2.5 text-xs text-slate-700 focus:border-[#6366F1] focus:outline-none"
+            className="h-8 rounded-lg border border-[#E2E8F0] bg-white px-2.5 text-xs text-slate-700 focus:border-[#15803D] focus:outline-none"
           >
             <option value="all">All Bottlenecks</option>
             {uniquePhases.map((p) => (
@@ -875,7 +887,7 @@ export default function CandidatesCRMPage() {
           <select
             value={accessFilter}
             onChange={(e) => setAccessFilter(e.target.value)}
-            className="h-8 rounded-lg border border-[#E2E8F0] bg-white px-2.5 text-xs text-slate-700 focus:border-[#6366F1] focus:outline-none"
+            className="h-8 rounded-lg border border-[#E2E8F0] bg-white px-2.5 text-xs text-slate-700 focus:border-[#15803D] focus:outline-none"
           >
             <option value="all">All Access</option>
             <option value="teaser">50% Teaser</option>
@@ -885,7 +897,7 @@ export default function CandidatesCRMPage() {
           <select
             value={stageFilter}
             onChange={(e) => setStageFilter(e.target.value)}
-            className="h-8 rounded-lg border border-[#E2E8F0] bg-white px-2.5 text-xs text-slate-700 focus:border-[#6366F1] focus:outline-none"
+            className="h-8 rounded-lg border border-[#E2E8F0] bg-white px-2.5 text-xs text-slate-700 focus:border-[#15803D] focus:outline-none"
           >
             <option value="all">All Stages</option>
             <option value="new">New</option>
@@ -900,7 +912,7 @@ export default function CandidatesCRMPage() {
             <select
               value={callFilter}
               onChange={(e) => setCallFilter(e.target.value)}
-              className="h-8 flex-1 rounded-lg border border-[#E2E8F0] bg-white px-2.5 text-xs text-slate-700 focus:border-[#6366F1] focus:outline-none"
+              className="h-8 flex-1 rounded-lg border border-[#E2E8F0] bg-white px-2.5 text-xs text-slate-700 focus:border-[#15803D] focus:outline-none"
             >
               <option value="all">Call: Any</option>
               <option value="yes">Call Booked</option>
@@ -1019,7 +1031,7 @@ export default function CandidatesCRMPage() {
                     <tr
                       key={row.id}
                       onClick={() => setSelectedLead(row.original)}
-                      className="cursor-pointer transition-colors hover:bg-indigo-50/40"
+                      className="cursor-pointer transition-colors hover:bg-emerald-50/40"
                     >
                       {row.getVisibleCells().map((cell, idx) => (
                         <td
@@ -1087,58 +1099,75 @@ export default function CandidatesCRMPage() {
       </Surface>
       )}
 
-      {/* Floating Bottom Bulk Action Bar */}
-      {viewMode === 'table' && selectedIdList.length > 0 && (
-        <div className="fixed bottom-5 left-1/2 z-30 flex -translate-x-1/2 flex-wrap items-center gap-2.5 rounded-xl border border-slate-700 bg-[#0F172A] px-4 py-2.5 text-xs text-white shadow-2xl">
-          <span className="font-mono-num font-semibold text-indigo-300">
-            Selected {selectedIdList.length}
-          </span>
-          <span className="h-4 w-px bg-slate-700" />
-          <Button
-            size="sm"
-            variant="emerald"
-            disabled={bulkBusy}
-            onClick={handleBulkUnlock}
+      {/* Floating Bottom Bulk Action Bar with spring physics */}
+      <AnimatePresence>
+        {viewMode === 'table' && selectedIdList.length > 0 && (
+          <motion.div
+            initial={{ y: 32, opacity: 0, scale: 0.96 }}
+            animate={{ y: 0, opacity: 1, scale: 1 }}
+            exit={{ y: 32, opacity: 0, scale: 0.96 }}
+            transition={{ type: 'spring', damping: 26, stiffness: 350 }}
+            className="fixed bottom-5 left-1/2 z-30 flex -translate-x-1/2 flex-wrap items-center justify-center gap-2.5 rounded-2xl border border-[#152E22] bg-[#0B1A13]/95 px-4 py-2.5 text-xs text-white shadow-2xl backdrop-blur-md max-w-[calc(100vw-1.5rem)]"
           >
-            <Unlock className="h-3 w-3" />
-            Unlock All
-          </Button>
-          <select
-            defaultValue=""
-            disabled={bulkBusy}
-            onChange={(e) => {
-              if (e.target.value) handleBulkMoveStage(e.target.value);
-              e.target.value = '';
-            }}
-            className="h-7 rounded-md border border-slate-600 bg-slate-800 px-2 text-xs text-white focus:outline-none"
-          >
-            <option value="" disabled>
-              Move Stage…
-            </option>
-            <option value="new">New</option>
-            <option value="scheduled">Call Booked</option>
-            <option value="follow_up">Follow-Up</option>
-            <option value="unlocked">Unlocked</option>
-            <option value="converted">Converted</option>
-          </select>
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={handleExportSelectedCsv}
-          >
-            <Download className="h-3 w-3" />
-            Export Selected CSV
-          </Button>
-        </div>
-      )}
+            <span className="font-mono-num font-semibold text-emerald-400">
+              Selected {selectedIdList.length}
+            </span>
+            <span className="h-4 w-px bg-[#152E22]" />
+            <Button
+              size="sm"
+              variant="emerald"
+              disabled={bulkBusy}
+              onClick={handleBulkUnlock}
+            >
+              <Unlock className="h-3 w-3" />
+              Unlock All
+            </Button>
+            <select
+              defaultValue=""
+              disabled={bulkBusy}
+              onChange={(e) => {
+                if (e.target.value) handleBulkMoveStage(e.target.value);
+                e.target.value = '';
+              }}
+              className="h-7 rounded-md border border-[#152E22] bg-[#0F241A] px-2 text-xs text-emerald-100 focus:outline-none"
+            >
+              <option value="" disabled className="bg-[#0B1A13]">
+                Move Stage…
+              </option>
+              <option value="new" className="bg-[#0B1A13]">New</option>
+              <option value="scheduled" className="bg-[#0B1A13]">Call Booked</option>
+              <option value="follow_up" className="bg-[#0B1A13]">Follow-Up</option>
+              <option value="unlocked" className="bg-[#0B1A13]">Unlocked</option>
+              <option value="converted" className="bg-[#0B1A13]">Converted</option>
+            </select>
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={handleExportSelectedCsv}
+            >
+              <Download className="h-3 w-3" />
+              Export Selected CSV
+            </Button>
+            <button
+              type="button"
+              onClick={() => setSelectedIds({})}
+              className="cursor-pointer text-[11px] text-slate-400 hover:text-white transition-colors ml-1"
+            >
+              Clear
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
-      {selectedLead && (
-        <CandidateDossierDrawer
-          lead={selectedLead}
-          onClose={() => setSelectedLead(null)}
-          onUpdated={loadLeads}
-        />
-      )}
+      <AnimatePresence>
+        {selectedLead && (
+          <CandidateDossierDrawer
+            lead={selectedLead}
+            onClose={() => setSelectedLead(null)}
+            onUpdated={loadLeads}
+          />
+        )}
+      </AnimatePresence>
     </div>
   );
 }
