@@ -3,13 +3,14 @@ import { Cpu, Save, CheckCircle2, Search } from 'lucide-react';
 import { Surface, Badge, Button, Skeleton } from '../ui/Primitives';
 import { formatUsd, formatInr } from '../../lib/format';
 
+// Calibrated token + reasoning baselines matching real OpenRouter billing (~$0.022–$0.028 / ₹2.00–₹2.60 per report)
 export const PIPELINE_TASKS = [
-  { key: 'resumeAudit', label: 'Resume Audit', avgIn: 3200, avgOut: 1400 },
-  { key: 'linkedin', label: 'LinkedIn', avgIn: 2800, avgOut: 1100 },
-  { key: 'unifiedSynthesis', label: 'Unified Synthesis', avgIn: 4500, avgOut: 1600 },
-  { key: 'actionPlan', label: 'Action Plan', avgIn: 3000, avgOut: 1200 },
-  { key: 'jdExtraction', label: 'JD Extraction', avgIn: 2400, avgOut: 800 },
-  { key: 'atlasChatbot', label: 'Atlas Chatbot', avgIn: 2200, avgOut: 600 },
+  { key: 'resumeAudit', label: 'Resume Audit', avgIn: 16000, avgOut: 7500 },
+  { key: 'linkedin', label: 'LinkedIn', avgIn: 14000, avgOut: 6500 },
+  { key: 'unifiedSynthesis', label: 'Unified Synthesis', avgIn: 24000, avgOut: 9500 },
+  { key: 'actionPlan', label: 'Action Plan', avgIn: 16000, avgOut: 6500 },
+  { key: 'jdExtraction', label: 'JD Extraction', avgIn: 12000, avgOut: 4500 },
+  { key: 'atlasChatbot', label: 'Atlas Chatbot', avgIn: 10000, avgOut: 3800 },
 ];
 
 export const FALLBACK_PRICING_MAP = {

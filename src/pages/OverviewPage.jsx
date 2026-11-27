@@ -39,6 +39,12 @@ import {
   PIPELINE_TASKS,
   computeTaskCostUsd,
 } from '../components/telemetry/ModelSwitcherCard';
+import {
+  useCostMode,
+  CostModeToggle,
+  COST_MODES,
+  APIFY_COST_PER_LEAD,
+} from '../lib/costMode';
 
 function KpiItem({
   label,
@@ -244,19 +250,17 @@ export default function OverviewPage() {
         ? Math.max(0, ((totalLeads - completedCount) / totalLeads) * 100)
         : 0;
 
+  const costMode = useCostMode();
+  const isOrOnly = costMode === COST_MODES.OPENROUTER;
+
   const orDailyUsd = Number(
     orBalance?.dailySpend?.todayUsd ?? orBalance?.usageDaily ?? 0
   );
   const dbTodayUsd = Number(stats?.todayLlmSpendUsd ?? 0);
   const quotaTotalUsd = Number(llmQuotas?.summary?.totalSpendUsd ?? 0);
-  const todaySpendUsd =
-    orDailyUsd > 0 ? orDailyUsd : dbTodayUsd > 0 ? dbTodayUsd : quotaTotalUsd;
-  const avgCostPerLeadUsd =
-    stats?.avgCostPerLeadUsd ??
-    llmQuotas?.summary?.avgCostPerRunUsd ??
-    (completedCount > 0 && todaySpendUsd > 0
-      ? todaySpendUsd / completedCount
-      : 0);
+  const todaySpendUsd = isOrOnly
+    ? (orDailyUsd > 0 ? orDailyUsd : (stats?.todayOrSpendUsd ?? dbTodayUsd))
+    : (dbTodayUsd > 0 ? dbTodayUsd : (orDailyUsd + ((todayRow.completedReports ?? completedCount) * APIFY_COST_PER_LEAD)));
 
   const remainingUsd =
     orBalance?.limitRemaining ??
@@ -275,8 +279,10 @@ export default function OverviewPage() {
       ),
     0
   );
-  const effectiveUnitCost =
-    avgCostPerLeadUsd > 0 ? avgCostPerLeadUsd : livePipelineUnitCost;
+  const effectiveUnitCost = isOrOnly
+    ? livePipelineUnitCost
+    : livePipelineUnitCost + APIFY_COST_PER_LEAD;
+  const avgCostPerLeadUsd = effectiveUnitCost;
   const estRunwayCandidates =
     remainingUsd > 0 && effectiveUnitCost > 0
       ? Math.floor(remainingUsd / effectiveUnitCost)
@@ -492,9 +498,13 @@ export default function OverviewPage() {
         />
         <KpiItem
           loading={loading}
-          label="Today's LLM Spend"
+          label={isOrOnly ? "Today's LLM Spend (OR)" : "Today's Total Spend"}
           value={formatUsd(todaySpendUsd, 3)}
-          subtext={`OR Today: ${formatUsd(orDailyUsd, 3)} | Logged Avg/Lead: ${formatUsd(avgCostPerLeadUsd, 3)} (${formatInr(avgCostPerLeadUsd, 2)})`}
+          subtext={
+            isOrOnly
+              ? `OR Today: ${formatUsd(orDailyUsd, 3)} | Est/Lead: ${formatUsd(effectiveUnitCost, 3)} (${formatInr(effectiveUnitCost, 2)})`
+              : `Total Today: ${formatUsd(todaySpendUsd, 3)} | Complete Est/Lead: ${formatUsd(effectiveUnitCost, 3)} (${formatInr(effectiveUnitCost, 2)})`
+          }
           icon={Coins}
           toneClass="text-[#F59E0B]"
         />
@@ -507,21 +517,30 @@ export default function OverviewPage() {
             <div className="flex items-center gap-2">
               <Wallet className="h-4 w-4 text-[#6366F1]" />
               <span className="text-xs font-semibold text-[#0F172A]">
-                OpenRouter Credit Runway
+                {isOrOnly
+                  ? 'OpenRouter Credit Runway'
+                  : 'Complete Credit Runway (inc. Apify)'}
               </span>
               <InfoTooltip
                 label="Credit Runway"
-                text="Estimates how many more candidate assessments your current OpenRouter balance can power based on average AI cost per lead."
+                text={
+                  isOrOnly
+                    ? 'Estimates how many more candidate assessments your current OpenRouter balance can power based on OpenRouter-only cost per lead.'
+                    : 'Estimates how many more candidate assessments your balance can power based on complete cost per lead (OpenRouter + Apify).'
+                }
               />
             </div>
-            <div className="font-mono-num text-xs text-slate-700">
-              <span className="font-semibold text-[#0F172A]">
-                {formatUsd(remainingUsd, 2)} ({formatInr(remainingUsd, 0)})
-              </span>{' '}
-              ·{' '}
-              <span className="font-semibold text-[#10B981]">
-                ~{formatNumber(estRunwayCandidates)} candidates remaining
-              </span>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <CostModeToggle />
+              <div className="font-mono-num text-xs text-slate-700">
+                <span className="font-semibold text-[#0F172A]">
+                  {formatUsd(remainingUsd, 2)} ({formatInr(remainingUsd, 0)})
+                </span>{' '}
+                ·{' '}
+                <span className="font-semibold text-[#10B981]">
+                  ~{formatNumber(estRunwayCandidates)} candidates remaining
+                </span>
+              </div>
             </div>
           </div>
 
@@ -540,11 +559,16 @@ export default function OverviewPage() {
               step={50}
               value={estMonthlyLeads}
               onChange={(e) => setEstMonthlyLeads(Number(e.target.value))}
-              className="w-44 accent-[#6366F1]"
+              className="w-44 cursor-pointer accent-[#6366F1] focus:outline-none"
             />
 
-            <div className="font-mono-num text-xs font-semibold text-[#0F172A]">
-              Est: {formatUsd(estMonthlyUsd, 2)} / {formatInr(estMonthlyUsd, 0)}
+            <div className="font-mono-num flex items-center gap-1.5 text-xs font-semibold text-[#0F172A]">
+              <span>
+                Est: {formatUsd(estMonthlyUsd, 2)} / {formatInr(estMonthlyUsd, 0)}
+              </span>
+              <span className="rounded bg-indigo-50 px-1.5 py-0.5 text-[11px] font-medium text-indigo-700">
+                (@ {formatInr(effectiveUnitCost, 2)}/lead)
+              </span>
             </div>
           </div>
         </Surface>

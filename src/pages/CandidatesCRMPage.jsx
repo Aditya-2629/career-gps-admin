@@ -44,6 +44,7 @@ import {
 } from '../components/ui/Primitives';
 import CandidateDossierDrawer from '../components/crm/CandidateDossierDrawer';
 import KanbanBoard from '../components/crm/KanbanBoard';
+import { useCostMode, CostModeToggle, COST_MODES } from '../lib/costMode';
 
 const SMART_PRESETS = [
   { id: 'all', label: 'All Leads' },
@@ -87,6 +88,9 @@ export default function CandidatesCRMPage() {
   // Active drawer & copy feedback
   const [selectedLead, setSelectedLead] = useState(null);
   const [copiedId, setCopiedId] = useState(null);
+
+  const costMode = useCostMode();
+  const isOrOnly = costMode === COST_MODES.OPENROUTER;
 
   useEffect(() => {
     const q = searchParams.get('q');
@@ -617,8 +621,20 @@ export default function CandidatesCRMPage() {
       },
       {
         id: 'runCost',
-        accessorFn: (r) => Number(r.aiCostUsd ?? r.runCostUsd ?? r.costUsd ?? 0),
-        header: 'Run Cost',
+        accessorFn: (r) => {
+          const total = Number(r.aiCostUsd ?? r.runCostUsd ?? r.costUsd ?? 0);
+          if (isOrOnly) {
+            return Number(
+              r.openrouterCostUsd ??
+                r.orCostUsd ??
+                (r.costBreakdown?.apify != null
+                  ? Math.max(0, total - Number(r.costBreakdown.apify))
+                  : total)
+            );
+          }
+          return total;
+        },
+        header: () => (isOrOnly ? 'Run Cost (OR)' : 'Run Cost (Full)'),
         cell: ({ getValue }) => {
           const usd = getValue();
           return (
@@ -686,7 +702,7 @@ export default function CandidatesCRMPage() {
         },
       },
     ],
-    [copiedId, filteredData, selectedIds]
+    [copiedId, filteredData, selectedIds, isOrOnly]
   );
 
   const table = useReactTable({
@@ -918,9 +934,12 @@ export default function CandidatesCRMPage() {
               className="font-mono-num h-7 rounded border border-[#E2E8F0] px-2 text-[11px] text-slate-700"
             />
           </div>
-          <div className="font-mono-num">
-            Showing <strong>{filteredData.length}</strong> of{' '}
-            <strong>{leads.length}</strong> candidates
+          <div className="flex items-center gap-3">
+            <CostModeToggle />
+            <div className="font-mono-num">
+              Showing <strong>{filteredData.length}</strong> of{' '}
+              <strong>{leads.length}</strong> candidates
+            </div>
           </div>
         </div>
       </Surface>

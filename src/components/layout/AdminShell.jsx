@@ -31,6 +31,7 @@ import {
 } from '../../lib/api';
 import { formatUsd, formatInr, formatNumber } from '../../lib/format';
 import { useFxRate } from '../../lib/fxRate';
+import { CostModeToggle } from '../../lib/costMode';
 
 const NAV_ITEMS = [
   { to: '/', label: 'Overview & Live Traffic', icon: Activity, end: true },
@@ -327,6 +328,7 @@ export default function AdminShell() {
             </div>
 
             {/* OpenRouter Balance Pill */}
+            <CostModeToggle className="hidden lg:inline-flex" />
             <button
               type="button"
               onClick={() => navigate('/telemetry')}

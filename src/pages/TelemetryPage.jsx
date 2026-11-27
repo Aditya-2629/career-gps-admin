@@ -41,6 +41,12 @@ import ModelSwitcherCard, {
   PIPELINE_TASKS,
   computeTaskCostUsd,
 } from '../components/telemetry/ModelSwitcherCard';
+import {
+  useCostMode,
+  CostModeToggle,
+  COST_MODES,
+  APIFY_COST_PER_LEAD,
+} from '../lib/costMode';
 
 export default function TelemetryPage() {
   const fxRate = useFxRate();
@@ -175,13 +181,16 @@ export default function TelemetryPage() {
   const recentCalls = quotas?.detailedCalls || [];
   const totalCalls = summary.totalCallsLogged ?? recentCalls.length ?? 0;
 
+  const costMode = useCostMode();
+  const isOrOnly = costMode === COST_MODES.OPENROUTER;
+
   // Dynamic OpenRouter cost per candidate across all active tasks
   const modelsById = useMemo(
     () => new Map(orModels.map((m) => [m.id, m])),
     [orModels]
   );
 
-  const estCostPerCandidateUsd = useMemo(() => {
+  const baseOrCostPerCandidateUsd = useMemo(() => {
     let sum = 0;
     for (const task of PIPELINE_TASKS) {
       const modelId = draftTaskModels[task.key] || savedTaskModels[task.key];
@@ -189,6 +198,10 @@ export default function TelemetryPage() {
     }
     return sum;
   }, [draftTaskModels, savedTaskModels, modelsById]);
+
+  const estCostPerCandidateUsd = isOrOnly
+    ? baseOrCostPerCandidateUsd
+    : baseOrCostPerCandidateUsd + APIFY_COST_PER_LEAD;
 
   const runwayCandidates =
     remainingUsd > 0 && estCostPerCandidateUsd > 0
@@ -275,16 +288,27 @@ export default function TelemetryPage() {
             <>
               <div className="flex items-center justify-between">
                 <span className="flex items-center gap-1 text-xs font-medium text-slate-500">
-                  <span>OpenRouter Balance &amp; Runway</span>
+                  <span>
+                    {isOrOnly
+                      ? 'OpenRouter Balance & Runway'
+                      : 'Complete Balance & Runway (inc. Apify)'}
+                  </span>
                   <InfoTooltip
-                    label="OpenRouter Runway"
-                    text="Live account credits divided by live estimated OpenRouter cost per candidate across all active tasks."
+                    label="Runway"
+                    text={
+                      isOrOnly
+                        ? 'Live account credits divided by live estimated OpenRouter cost per candidate across all active tasks.'
+                        : 'Live account credits divided by complete estimated cost per candidate (OpenRouter + Apify $0.008).'
+                    }
                   />
                 </span>
                 <Wallet className="h-4 w-4 text-[#6366F1]" />
               </div>
-              <div className="font-mono-num mt-2 text-2xl font-semibold text-[#0F172A]">
-                {formatUsd(remainingUsd, 2)}
+              <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                <div className="font-mono-num text-2xl font-semibold text-[#0F172A]">
+                  {formatUsd(remainingUsd, 2)}
+                </div>
+                <CostModeToggle />
               </div>
               <div className="font-mono-num mt-1 text-xs text-slate-500">
                 {formatInr(remainingUsd, 0)} remaining ·{' '}
@@ -293,7 +317,8 @@ export default function TelemetryPage() {
                   : '— runway'}
               </div>
               <div className="font-mono-num mt-1 text-[11px] text-indigo-600">
-                Est. Cost / Candidate: {formatUsd(estCostPerCandidateUsd, 4)} (
+                Est. Cost / Candidate ({isOrOnly ? 'OR Only' : 'Complete'}):{' '}
+                {formatUsd(estCostPerCandidateUsd, 4)} (
                 {formatInr(estCostPerCandidateUsd, 2)})
               </div>
               <div className="mt-3 border-t border-slate-100 pt-2.5">
@@ -311,7 +336,7 @@ export default function TelemetryPage() {
                   step={50}
                   value={estMonthlyLeads}
                   onChange={(e) => setEstMonthlyLeads(Number(e.target.value))}
-                  className="mt-1.5 w-full accent-[#6366F1]"
+                  className="mt-1.5 w-full cursor-pointer accent-[#6366F1] focus:outline-none"
                 />
               </div>
             </>

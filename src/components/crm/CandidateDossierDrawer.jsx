@@ -29,6 +29,7 @@ import {
 } from '../../lib/format';
 import { Badge, Button, Skeleton, ErrorBanner } from '../ui/Primitives';
 import DeliveryModal from './DeliveryModal';
+import { useCostMode, CostModeToggle, COST_MODES } from '../../lib/costMode';
 
 const TABS = [
   { id: 'overview', label: 'Scorecards & Funnel', icon: BarChart3 },
@@ -122,6 +123,9 @@ export default function CandidateDossierDrawer({
   const [dossier, setDossier] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+
+  const costMode = useCostMode();
+  const isOrOnly = costMode === COST_MODES.OPENROUTER;
 
   const [unlocking, setUnlocking] = useState(false);
   const [downloading, setDownloading] = useState('');
@@ -319,16 +323,33 @@ export default function CandidateDossierDrawer({
                   <Badge tone={isUnlocked ? 'emerald' : 'amber'}>
                     {isUnlocked ? 'Full Unlocked' : '50% Teaser'}
                   </Badge>
-                  <Badge tone="neutral">
-                    <span className="font-mono-num">
-                      AI Cost:{' '}
-                      {formatUsd(
-                        merged.aiCostUsd ?? merged.runCostUsd ?? merged.costUsd ?? 0,
-                        3
-                      )}{' '}
-                      / {formatInr(merged.aiCostUsd ?? merged.runCostUsd ?? merged.costUsd ?? 0, 2)}
-                    </span>
-                  </Badge>
+                  {(() => {
+                    const totalUsd = Number(
+                      merged.aiCostUsd ?? merged.runCostUsd ?? merged.costUsd ?? 0
+                    );
+                    const cb =
+                      dossier?.costBreakdown ||
+                      merged.costBreakdown ||
+                      dossier?.costs ||
+                      null;
+                    const apifyC = Number(cb?.apify ?? cb?.scraper ?? 0);
+                    const orCost = Number(
+                      merged.openrouterCostUsd ??
+                        merged.orCostUsd ??
+                        Math.max(0, totalUsd - apifyC)
+                    );
+                    const displayedCost = isOrOnly ? orCost : totalUsd;
+                    return (
+                      <Badge tone="neutral">
+                        <span className="font-mono-num">
+                          AI Cost ({isOrOnly ? 'OR' : 'Full'}):{' '}
+                          {formatUsd(displayedCost, 3)}{' '}
+                          / {formatInr(displayedCost, 2)}
+                        </span>
+                      </Badge>
+                    );
+                  })()}
+                  <CostModeToggle />
                 </div>
                 {(() => {
                   const cb =
@@ -345,9 +366,17 @@ export default function CandidateDossierDrawer({
                   const synthC = Number(cb?.synthesis ?? cb?.unifiedSynthesis ?? 0);
                   const planC = Number(cb?.actionPlan ?? 0);
                   const apifyC = Number(cb?.apify ?? cb?.scraper ?? 0);
+                  const orCost = Number(
+                    merged.openrouterCostUsd ??
+                      merged.orCostUsd ??
+                      Math.max(0, totalUsd - apifyC)
+                  );
+                  const displayedTotal = isOrOnly ? orCost : totalUsd;
                   return (
                     <div className="font-mono-num mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
-                      <span className="font-semibold text-slate-600">Cost Breakdown:</span>
+                      <span className="font-semibold text-slate-600">
+                        Cost Breakdown ({isOrOnly ? 'OpenRouter Only' : 'Complete'}):
+                      </span>
                       <span>Resume {formatUsd(resumeC, 4)}</span>
                       <span>+</span>
                       <span>LinkedIn {formatUsd(linkedinC, 4)}</span>
@@ -355,11 +384,17 @@ export default function CandidateDossierDrawer({
                       <span>Synthesis {formatUsd(synthC, 4)}</span>
                       <span>+</span>
                       <span>Action Plan {formatUsd(planC, 4)}</span>
-                      <span>+</span>
-                      <span>Apify {formatUsd(apifyC, 4)}</span>
+                      {!isOrOnly && (
+                        <>
+                          <span>+</span>
+                          <span className="font-medium text-amber-700">
+                            Apify {formatUsd(apifyC, 4)}
+                          </span>
+                        </>
+                      )}
                       <span>=</span>
                       <strong className="text-[#0F172A]">
-                        {formatUsd(totalUsd, 4)} / {formatInr(totalUsd, 2)}
+                        {formatUsd(displayedTotal, 4)} / {formatInr(displayedTotal, 2)}
                       </strong>
                     </div>
                   );
