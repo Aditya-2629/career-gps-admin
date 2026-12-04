@@ -10,7 +10,7 @@ import {
   Edit3,
   Save,
   Linkedin,
-  Code2,
+  FileText,
   BarChart3,
   ListChecks,
   PhoneCall,
@@ -19,6 +19,7 @@ import {
   Check,
   MessageSquare,
   Trash2,
+  ClipboardList,
 } from 'lucide-react';
 import { api } from '../../lib/api';
 import {
@@ -33,12 +34,14 @@ import { Badge, Button, Skeleton, ErrorBanner } from '../ui/Primitives';
 import { useToast } from '../ui/ToastProvider';
 import DeliveryModal from './DeliveryModal';
 import { useCostMode, CostModeToggle, COST_MODES } from '../../lib/costMode';
+import { downloadQuestionnairePdf } from '../../lib/exportQuestionnairePdf';
 
 const TABS = [
   { id: 'overview', label: 'Scorecards & Funnel', icon: BarChart3 },
   { id: 'bullets', label: 'Bullet Audit & Override', icon: ListChecks },
   { id: 'linkedin', label: 'LinkedIn Studio', icon: Linkedin },
-  { id: 'diff', label: 'JSON & Resume Diff', icon: Code2 },
+  { id: 'questionnaire', label: 'Questionnaire', icon: ClipboardList },
+  { id: 'diff', label: 'Updated Resume', icon: FileText },
 ];
 
 function renderText(val, fallback = '') {
@@ -95,23 +98,6 @@ class TabErrorBoundary extends React.Component {
     }
     return this.props.children;
   }
-}
-
-function computeSimpleDiff(origObj, updObj) {
-  const origLines = JSON.stringify(origObj || {}, null, 2).split('\n');
-  const updLines = JSON.stringify(updObj || {}, null, 2).split('\n');
-  const origSet = new Set(origLines);
-  const updSet = new Set(updLines);
-  return {
-    origLines: origLines.map((line) => ({
-      text: line,
-      changed: !updSet.has(line),
-    })),
-    updLines: updLines.map((line) => ({
-      text: line,
-      changed: !origSet.has(line),
-    })),
-  };
 }
 
 export default function CandidateDossierDrawer({
@@ -298,12 +284,16 @@ export default function CandidateDossierDrawer({
     dossier?.phaseScores ||
     [];
   const linkedin = dossier?.linkedinAudit || dossier?.linkedinProfile || dossier?.linkedin || {};
+  const questionnaireAnswers =
+    dossier?.questionnaireAnswers ||
+    dossier?.lead?.answers ||
+    merged?.questionnaireAnswers ||
+    merged?.answers ||
+    {};
   const originalJson =
     dossier?.originalResumeJson || dossier?.originalResume || dossier?.resumeProfile || {};
   const updatedJson =
     dossier?.updatedResumeJson || dossier?.updatedResume || {};
-
-  const diff = computeSimpleDiff(originalJson, updatedJson);
 
   return (
     <>
@@ -584,6 +574,18 @@ export default function CandidateDossierDrawer({
                 {downloading === 'updated'
                   ? 'Exporting…'
                   : 'Download Updated ATS DOCX'}
+              </Button>
+
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  downloadQuestionnairePdf({ ...dossier, lead: merged, questionnaireAnswers });
+                  toast.success('Candidate Inputs PDF downloaded!', 'PDF Exported');
+                }}
+              >
+                <FileDown className="h-3.5 w-3.5 text-[#15803D]" />
+                Download Inputs PDF
               </Button>
 
               <Button
@@ -1203,48 +1205,610 @@ export default function CandidateDossierDrawer({
                   </div>
                 )}
 
-                {/* Tab 4: Raw Parsed JSON & Diff Viewer */}
-                {activeTab === 'diff' && (
-                  <div className="grid gap-4 lg:grid-cols-2">
-                    <div className="overflow-hidden rounded-lg border border-[#E2E8F0]">
-                      <div className="border-b border-[#E2E8F0] bg-slate-50 px-3 py-2 text-[11px] font-semibold text-slate-700">
-                        Original Resume JSON
-                      </div>
-                      <pre className="font-mono-num max-h-[480px] overflow-auto p-3 text-[11px] leading-relaxed">
-                        {diff.origLines.map((l, i) => (
-                          <div
-                            key={i}
-                            className={
-                              l.changed ? 'bg-rose-50 text-rose-800' : 'text-slate-600'
-                            }
-                          >
-                            {l.text}
-                          </div>
-                        ))}
-                      </pre>
-                    </div>
+                {/* Tab 4: Questionnaire Answers */}
+                {activeTab === 'questionnaire' && (() => {
+                  const qa =
+                    questionnaireAnswers && typeof questionnaireAnswers === 'object'
+                      ? questionnaireAnswers
+                      : {};
 
-                    <div className="overflow-hidden rounded-lg border border-[#E2E8F0]">
-                      <div className="border-b border-[#E2E8F0] bg-slate-50 px-3 py-2 text-[11px] font-semibold text-slate-700">
-                        Updated ATS Resume JSON
+                  const pick = (...keys) => {
+                    for (const k of keys) {
+                      const v = qa[k];
+                      if (v !== undefined && v !== null && v !== '') return v;
+                    }
+                    return null;
+                  };
+
+                  const toPills = (val) => {
+                    if (Array.isArray(val)) {
+                      return val.map((v) => String(v).trim()).filter(Boolean);
+                    }
+                    if (typeof val === 'string' && val.trim()) {
+                      return val
+                        .split(/[,;\n]+/)
+                        .map((s) => s.trim())
+                        .filter(Boolean);
+                    }
+                    return [];
+                  };
+
+                  const renderVal = (val) =>
+                    val !== null && val !== undefined && String(val).trim() !== '' ? (
+                      <span className="text-[#0F172A]">{String(val)}</span>
+                    ) : (
+                      <span className="italic text-slate-400">Not provided</span>
+                    );
+
+                  const fullName = pick('fullName', 'name') ?? merged.name ?? merged.fullName;
+                  const email = pick('email') ?? merged.email;
+                  const phone = pick('phone', 'whatsapp') ?? merged.phone ?? merged.whatsapp;
+                  const targetRole = pick('targetRole', 'role', 'jobTitle') ?? merged.targetRole;
+                  const expVal = pick('experience', 'yoe', 'yearsOfExperience') ?? merged.yoe;
+                  const locationVal = pick('location', 'city', 'country') ?? merged.location;
+                  const visaVal = pick('visaStatus', 'visa', 'workAuth', 'workAuthorization') ?? merged.visaStatus;
+                  const rawLinkedin =
+                    pick('linkedinUrl', 'linkedin', 'linkedinProfile') ?? merged.linkedinUrl;
+                  const linkedinHref = rawLinkedin
+                    ? /^https?:\/\//i.test(String(rawLinkedin))
+                      ? String(rawLinkedin)
+                      : `https://${rawLinkedin}`
+                    : '';
+
+                  const jdMatchVal = pick('jdMatch', 'jdMatchPct', 'jdMatchPercentage', 'jdAlignment');
+                  const searchMethods = toPills(
+                    pick('jobSearchMethods', 'searchMethods', 'jobChannels', 'channels')
+                  );
+                  const externalHelpVal = pick('externalHelp', 'consultancy', 'usingConsultancy', 'agencyHelp');
+                  const weeklyOutreachVal = pick('weeklyOutreach', 'outreachPerWeek', 'weeklyColdOutreach');
+                  const monthlyReferralsVal = pick('monthlyReferrals', 'referralsPerMonth');
+
+                  const funnelStats = [
+                    { label: 'Applications (90d)', val: pick('applications90d', 'applications', 'apps90d', 'totalApplications') },
+                    { label: 'Recruiter Screens', val: pick('recruiterScreens', 'hrScreens', 'screeningCalls') },
+                    { label: 'Assessments / OAs', val: pick('assessments', 'oas', 'onlineAssessments') },
+                    { label: 'AI / Video Screens', val: pick('aiVideoScreens', 'videoScreens', 'aiScreens') },
+                    { label: 'Live Technicals', val: pick('liveTechnicals', 'technicalRounds', 'techRounds') },
+                    { label: 'Final Rounds', val: pick('finalRounds', 'finals', 'onsiteRounds') },
+                    { label: 'Offers', val: pick('offers', 'offersCount', 'offersReceived') },
+                    { label: 'Offer / Joining Status', val: pick('offerStatus', 'joiningStatus') },
+                  ];
+
+                  const biggestChallengeVal = pick('biggestChallenge', 'challenge', 'primaryChallenge');
+                  const alreadyTriedPills = toPills(
+                    pick('alreadyTried', 'whatTried', 'pastAttempts', 'triedSolutions')
+                  );
+                  const frustrationVal = pick('mainFrustration', 'frustration', 'notes', 'additionalNotes');
+                  const dropOffVal = pick('dropOffStage', 'selfReportedDropOff', 'bottleneckStage', 'stuckStage');
+
+                  return (
+                    <div className="space-y-4">
+                      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-4 py-2.5">
+                        <div>
+                          <h3 className="text-xs font-semibold text-[#0F172A]">
+                            Candidate Questionnaire Inputs
+                          </h3>
+                          <p className="text-[11px] text-slate-500">
+                            All profile, search, funnel, and challenge answers submitted during assessment
+                          </p>
+                        </div>
+                        <Button
+                          variant="emerald"
+                          size="sm"
+                          onClick={() => {
+                            downloadQuestionnairePdf({ ...dossier, lead: merged, questionnaireAnswers });
+                            toast.success('Candidate Inputs PDF downloaded!', 'PDF Exported');
+                          }}
+                        >
+                          <FileDown className="h-3.5 w-3.5" />
+                          Download Inputs PDF
+                        </Button>
                       </div>
-                      <pre className="font-mono-num max-h-[480px] overflow-auto p-3 text-[11px] leading-relaxed">
-                        {diff.updLines.map((l, i) => (
-                          <div
-                            key={i}
-                            className={
-                              l.changed
-                                ? 'bg-emerald-50 text-emerald-800'
-                                : 'text-slate-600'
-                            }
-                          >
-                            {l.text}
+
+                      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                        {/* Card 1: Profile & Visa Status */}
+                        <div className="rounded-lg border border-[#E2E8F0] bg-white p-4">
+                          <h3 className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-500">
+                            Profile &amp; Visa Status
+                          </h3>
+                          <dl className="space-y-2 text-xs">
+                            {[
+                              ['Full Name', renderVal(fullName)],
+                              ['Email', renderVal(email)],
+                              ['Phone', renderVal(phone)],
+                              ['Target Role', renderVal(targetRole)],
+                              [
+                                'Experience',
+                                expVal !== null && expVal !== undefined && String(expVal).trim() !== ''
+                                  ? renderVal(typeof expVal === 'number' ? `${expVal} YOE` : expVal)
+                                  : renderVal(null),
+                              ],
+                              ['Location', renderVal(locationVal)],
+                              ['Visa / Work Auth', renderVal(visaVal)],
+                              [
+                                'LinkedIn URL',
+                                linkedinHref ? (
+                                  <a
+                                    href={linkedinHref}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="inline-flex items-center gap-1 font-medium text-[#15803D] hover:underline break-all"
+                                  >
+                                    <span className="truncate max-w-[220px]">{String(rawLinkedin)}</span>
+                                    <ExternalLink className="h-3 w-3 shrink-0" />
+                                  </a>
+                                ) : (
+                                  renderVal(null)
+                                ),
+                              ],
+                            ].map(([k, v]) => (
+                              <div key={k} className="flex items-start justify-between gap-3 border-b border-slate-100 pb-1.5 last:border-0 last:pb-0">
+                                <dt className="shrink-0 font-medium text-slate-500">{k}</dt>
+                                <dd className="text-right font-medium">{v}</dd>
+                              </div>
+                            ))}
+                          </dl>
+                        </div>
+
+                        {/* Card 2: Job Search & Outreach */}
+                        <div className="rounded-lg border border-[#E2E8F0] bg-white p-4">
+                          <h3 className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-500">
+                            Job Search &amp; Outreach
+                          </h3>
+                          <dl className="space-y-2.5 text-xs">
+                            <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-1.5">
+                              <dt className="shrink-0 font-medium text-slate-500">JD Match %</dt>
+                              <dd className="font-mono-num text-right font-semibold">
+                                {jdMatchVal !== null && jdMatchVal !== undefined && String(jdMatchVal).trim() !== ''
+                                  ? renderVal(String(jdMatchVal).includes('%') ? jdMatchVal : `${jdMatchVal}%`)
+                                  : renderVal(null)}
+                              </dd>
+                            </div>
+                            <div className="border-b border-slate-100 pb-2">
+                              <dt className="mb-1.5 font-medium text-slate-500">Job Search Methods</dt>
+                              <dd className="flex flex-wrap gap-1.5">
+                                {searchMethods.length > 0 ? (
+                                  searchMethods.map((m) => (
+                                    <Badge key={m} tone="emerald">
+                                      {m}
+                                    </Badge>
+                                  ))
+                                ) : (
+                                  <span className="italic text-slate-400">Not provided</span>
+                                )}
+                              </dd>
+                            </div>
+                            <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-1.5">
+                              <dt className="shrink-0 font-medium text-slate-500">External Help / Consultancy</dt>
+                              <dd className="text-right font-medium">
+                                {typeof externalHelpVal === 'boolean'
+                                  ? renderVal(externalHelpVal ? 'Yes' : 'No')
+                                  : renderVal(externalHelpVal)}
+                              </dd>
+                            </div>
+                            <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-1.5">
+                              <dt className="shrink-0 font-medium text-slate-500">Weekly Outreach</dt>
+                              <dd className="font-mono-num text-right font-medium">{renderVal(weeklyOutreachVal)}</dd>
+                            </div>
+                            <div className="flex items-start justify-between gap-3">
+                              <dt className="shrink-0 font-medium text-slate-500">Monthly Referrals</dt>
+                              <dd className="font-mono-num text-right font-medium">{renderVal(monthlyReferralsVal)}</dd>
+                            </div>
+                          </dl>
+                        </div>
+
+                        {/* Card 3: 90-Day Hiring Funnel Inputs */}
+                        <div className="rounded-lg border border-[#E2E8F0] bg-white p-4">
+                          <h3 className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-500">
+                            90-Day Hiring Funnel Inputs
+                          </h3>
+                          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 md:grid-cols-2 lg:grid-cols-4">
+                            {funnelStats.map((item) => (
+                              <div
+                                key={item.label}
+                                className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-2.5"
+                              >
+                                <div className="text-[10px] font-medium text-slate-500 leading-tight">
+                                  {item.label}
+                                </div>
+                                <div className="font-mono-num mt-1 text-sm font-semibold">
+                                  {item.val !== null && item.val !== undefined && String(item.val).trim() !== '' ? (
+                                    <span className="text-[#0F172A]">{String(item.val)}</span>
+                                  ) : (
+                                    <span className="text-[11px] font-normal italic text-slate-400">
+                                      Not provided
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            ))}
                           </div>
-                        ))}
-                      </pre>
+                        </div>
+
+                        {/* Card 4: Challenges & Past Attempts */}
+                        <div className="rounded-lg border border-[#E2E8F0] bg-white p-4">
+                          <h3 className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-500">
+                            Challenges &amp; Past Attempts
+                          </h3>
+                          <dl className="space-y-2.5 text-xs">
+                            <div className="border-b border-slate-100 pb-2">
+                              <dt className="mb-1 font-medium text-slate-500">Biggest Challenge</dt>
+                              <dd className="leading-relaxed">{renderVal(biggestChallengeVal)}</dd>
+                            </div>
+                            <div className="border-b border-slate-100 pb-2">
+                              <dt className="mb-1.5 font-medium text-slate-500">What They Already Tried</dt>
+                              <dd className="flex flex-wrap gap-1.5">
+                                {alreadyTriedPills.length > 0 ? (
+                                  alreadyTriedPills.map((t) => (
+                                    <Badge key={t} tone="neutral">
+                                      {t}
+                                    </Badge>
+                                  ))
+                                ) : (
+                                  <span className="italic text-slate-400">Not provided</span>
+                                )}
+                              </dd>
+                            </div>
+                            <div className="border-b border-slate-100 pb-2">
+                              <dt className="mb-1 font-medium text-slate-500">Main Frustration / Notes</dt>
+                              <dd className="leading-relaxed">{renderVal(frustrationVal)}</dd>
+                            </div>
+                            <div className="flex items-start justify-between gap-3">
+                              <dt className="shrink-0 font-medium text-slate-500">Self-Reported Drop-Off Stage</dt>
+                              <dd className="text-right font-medium">{renderVal(dropOffVal)}</dd>
+                            </div>
+                          </dl>
+                        </div>
+                      </div>
+
+                      {/* Collapsible Raw Answers JSON */}
+                      <details className="rounded-lg border border-[#E2E8F0] bg-white">
+                        <summary className="cursor-pointer select-none px-4 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">
+                          View Raw Answers JSON
+                        </summary>
+                        <pre className="font-mono-num max-h-[320px] overflow-auto border-t border-[#E2E8F0] bg-[#F8FAFC] p-3 text-[11px] leading-relaxed text-slate-700">
+                          {JSON.stringify(qa, null, 2)}
+                        </pre>
+                      </details>
                     </div>
-                  </div>
-                )}
+                  );
+                })()}
+
+                {/* Tab 5: Ready-to-Use Updated Resume Preview */}
+                {activeTab === 'diff' && (() => {
+                  const upd = updatedJson && typeof updatedJson === 'object' ? updatedJson : {};
+                  const cand = upd.candidate || upd.header || upd.contact || {};
+                  const summary = renderText(upd.summary || upd.professionalSummary || upd.executiveSummary, '');
+                  const experience = Array.isArray(upd.experience)
+                    ? upd.experience
+                    : Array.isArray(upd.workExperience)
+                      ? upd.workExperience
+                      : Array.isArray(upd.experiences)
+                        ? upd.experiences
+                        : [];
+                  const projects = Array.isArray(upd.projects) ? upd.projects : [];
+                  const rawSkills = upd.skills || upd.categorizedSkills || upd.technicalSkills;
+                  const education = Array.isArray(upd.education)
+                    ? upd.education
+                    : upd.education
+                      ? [upd.education]
+                      : [];
+                  const certifications = Array.isArray(upd.certifications)
+                    ? upd.certifications
+                    : [];
+
+                  const hasContent = Boolean(
+                    summary ||
+                      experience.length ||
+                      projects.length ||
+                      (Array.isArray(rawSkills) ? rawSkills.length : rawSkills && Object.keys(rawSkills).length) ||
+                      education.length ||
+                      certifications.length
+                  );
+
+                  const renderBulletItem = (b, bIdx) => {
+                    const isObj = b && typeof b === 'object';
+                    const text = isObj
+                      ? renderText(b.rewritten || b.text || b.bullet || b.description, '')
+                      : renderText(b, '');
+                    if (!text) return null;
+                    const metrics = isObj && Array.isArray(b.addedMetrics) ? b.addedMetrics.filter(Boolean) : [];
+                    const keywords = isObj && Array.isArray(b.addedKeywords) ? b.addedKeywords.filter(Boolean) : [];
+
+                    return (
+                      <li key={bIdx} className="space-y-1 text-xs leading-relaxed text-slate-700">
+                        <div className="flex items-start gap-2">
+                          <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[#15803D]" />
+                          <span>{text}</span>
+                        </div>
+                        {(metrics.length > 0 || keywords.length > 0) && (
+                          <div className="ml-3.5 flex flex-wrap gap-1.5">
+                            {metrics.map((m, mIdx) => (
+                              <Badge key={`m-${mIdx}`} tone="amber">
+                                +{String(m)}
+                              </Badge>
+                            ))}
+                            {keywords.map((kw, kIdx) => (
+                              <Badge key={`k-${kIdx}`} tone="emerald">
+                                +{String(kw)}
+                              </Badge>
+                            ))}
+                          </div>
+                        )}
+                      </li>
+                    );
+                  };
+
+                  return (
+                    <div className="space-y-4">
+                      {/* Top Action Bar */}
+                      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-4 py-3">
+                        <div>
+                          <h3 className="text-xs font-semibold text-[#0F172A]">
+                            Ready-to-Use Updated Resume Preview
+                          </h3>
+                          <p className="text-[11px] text-slate-500">
+                            Verify <span className="font-medium text-amber-700">amber addedMetrics</span> and{' '}
+                            <span className="font-medium text-emerald-700">emerald addedKeywords</span> with the candidate on the 1:1 call.
+                          </p>
+                        </div>
+                        <Button
+                          variant="emerald"
+                          size="sm"
+                          onClick={() => handleDocxDownload('updated')}
+                          disabled={downloading === 'updated'}
+                        >
+                          <FileDown className="h-3.5 w-3.5" />
+                          {downloading === 'updated' ? 'Exporting…' : 'Download Updated .docx'}
+                        </Button>
+                      </div>
+
+                      {!hasContent ? (
+                        <div className="rounded-lg border border-dashed border-[#E2E8F0] bg-white p-8 text-center text-xs text-slate-500">
+                          Updated resume preview is not available yet for this candidate.
+                        </div>
+                      ) : (
+                        <div className="space-y-5 rounded-xl border border-[#E2E8F0] bg-white p-5 shadow-2xs">
+                          {/* Candidate Header */}
+                          {(cand.name || merged.name || cand.targetRole || merged.targetRole) && (
+                            <div className="border-b border-slate-100 pb-3">
+                              <div className="text-base font-bold text-[#0F172A]">
+                                {cand.name || merged.name || merged.fullName}
+                              </div>
+                              <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500">
+                                {(cand.title || cand.targetRole || merged.targetRole) && (
+                                  <span className="font-medium text-[#15803D]">
+                                    {cand.title || cand.targetRole || merged.targetRole}
+                                  </span>
+                                )}
+                                {(cand.email || merged.email) && <span>{cand.email || merged.email}</span>}
+                                {(cand.phone || merged.phone) && <span>{cand.phone || merged.phone}</span>}
+                                {(cand.location || merged.location) && <span>{cand.location || merged.location}</span>}
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Summary */}
+                          {summary && (
+                            <section>
+                              <h4 className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                                Professional Summary
+                              </h4>
+                              <p className="text-xs leading-relaxed text-slate-700">{summary}</p>
+                            </section>
+                          )}
+
+                          {/* Work Experience */}
+                          {experience.length > 0 && (
+                            <section className="space-y-3">
+                              <h4 className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                                Work Experience
+                              </h4>
+                              <div className="space-y-4">
+                                {experience.map((exp, idx) => {
+                                  const expBullets = Array.isArray(exp.bullets)
+                                    ? exp.bullets
+                                    : Array.isArray(exp.responsibilities)
+                                      ? exp.responsibilities
+                                      : Array.isArray(exp.achievements)
+                                        ? exp.achievements
+                                        : [];
+                                  const dates =
+                                    exp.dates ||
+                                    exp.duration ||
+                                    [exp.startDate, exp.endDate || (exp.current ? 'Present' : '')]
+                                      .filter(Boolean)
+                                      .join(' – ');
+                                  return (
+                                    <div key={idx} className="rounded-lg border border-slate-100 bg-[#F8FAF9] p-3.5">
+                                      <div className="flex flex-wrap items-baseline justify-between gap-2">
+                                        <div className="text-xs font-semibold text-[#0F172A]">
+                                          {exp.title || exp.role || 'Role'}
+                                          {(exp.company || exp.employer) && (
+                                            <span className="font-normal text-slate-600">
+                                              {' '}· {exp.company || exp.employer}
+                                            </span>
+                                          )}
+                                        </div>
+                                        {dates && (
+                                          <span className="font-mono-num text-[11px] text-slate-500">{dates}</span>
+                                        )}
+                                      </div>
+                                      {exp.location && (
+                                        <div className="mt-0.5 text-[11px] text-slate-400">{exp.location}</div>
+                                      )}
+                                      {expBullets.length > 0 && (
+                                        <ul className="mt-2.5 space-y-2">
+                                          {expBullets.map((b, bIdx) => renderBulletItem(b, bIdx))}
+                                        </ul>
+                                      )}
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            </section>
+                          )}
+
+                          {/* Projects */}
+                          {projects.length > 0 && (
+                            <section className="space-y-2.5">
+                              <h4 className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                                Projects
+                              </h4>
+                              <div className="space-y-3">
+                                {projects.map((proj, idx) => {
+                                  const pBullets = Array.isArray(proj.bullets) ? proj.bullets : [];
+                                  const tech = Array.isArray(proj.technologies || proj.techStack)
+                                    ? (proj.technologies || proj.techStack).join(', ')
+                                    : renderText(proj.technologies || proj.techStack, '');
+                                  return (
+                                    <div key={idx} className="rounded-lg border border-slate-100 bg-[#F8FAF9] p-3.5">
+                                      <div className="flex flex-wrap items-baseline justify-between gap-2">
+                                        <div className="text-xs font-semibold text-[#0F172A]">
+                                          {proj.name || proj.title || `Project ${idx + 1}`}
+                                        </div>
+                                        {tech && <span className="text-[11px] text-slate-500">{tech}</span>}
+                                      </div>
+                                      {proj.description && (
+                                        <p className="mt-1 text-xs leading-relaxed text-slate-600">
+                                          {renderText(proj.description)}
+                                        </p>
+                                      )}
+                                      {pBullets.length > 0 && (
+                                        <ul className="mt-2 space-y-1.5">
+                                          {pBullets.map((b, bIdx) => renderBulletItem(b, bIdx))}
+                                        </ul>
+                                      )}
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            </section>
+                          )}
+
+                          {/* Categorized Skills */}
+                          {rawSkills && (Array.isArray(rawSkills) ? rawSkills.length > 0 : Object.keys(rawSkills).length > 0) && (
+                            <section className="space-y-2">
+                              <h4 className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                                Categorized Skills
+                              </h4>
+                              {Array.isArray(rawSkills) ? (
+                                rawSkills.every((s) => s && typeof s === 'object' && (s.category || s.group || s.name)) ? (
+                                  <div className="space-y-2">
+                                    {rawSkills.map((grp, idx) => {
+                                      const items = Array.isArray(grp.items || grp.skills)
+                                        ? grp.items || grp.skills
+                                        : [grp.name || grp.skill].filter(Boolean);
+                                      return (
+                                        <div key={idx} className="flex flex-wrap items-center gap-1.5 text-xs">
+                                          {(grp.category || grp.group) && (
+                                            <span className="font-semibold text-slate-700 mr-1">
+                                              {grp.category || grp.group}:
+                                            </span>
+                                          )}
+                                          {items.map((sk, sIdx) => (
+                                            <Badge key={sIdx} tone="neutral">
+                                              {renderText(sk)}
+                                            </Badge>
+                                          ))}
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
+                                ) : (
+                                  <div className="flex flex-wrap gap-1.5">
+                                    {rawSkills.map((sk, idx) => (
+                                      <Badge key={idx} tone="neutral">
+                                        {renderText(sk)}
+                                      </Badge>
+                                    ))}
+                                  </div>
+                                )
+                              ) : (
+                                <div className="space-y-2">
+                                  {Object.entries(rawSkills).map(([cat, list]) => (
+                                    <div key={cat} className="flex flex-wrap items-center gap-1.5 text-xs">
+                                      <span className="font-semibold text-slate-700 mr-1">{cat}:</span>
+                                      {(Array.isArray(list) ? list : String(list || '').split(',')).map((sk, idx) => (
+                                        <Badge key={idx} tone="neutral">
+                                          {String(sk).trim()}
+                                        </Badge>
+                                      ))}
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+                            </section>
+                          )}
+
+                          {/* Education & Certifications */}
+                          {(education.length > 0 || certifications.length > 0) && (
+                            <div className="grid gap-4 border-t border-slate-100 pt-4 sm:grid-cols-2">
+                              {education.length > 0 && (
+                                <section className="space-y-2">
+                                  <h4 className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                                    Education
+                                  </h4>
+                                  <div className="space-y-2">
+                                    {education.map((edu, idx) => (
+                                      <div key={idx} className="text-xs">
+                                        <div className="font-semibold text-[#0F172A]">
+                                          {edu.degree || edu.program || edu.title || 'Degree'}
+                                        </div>
+                                        <div className="text-slate-600">
+                                          {[edu.institution || edu.school || edu.university, edu.graduationYear || edu.year || edu.dates]
+                                            .filter(Boolean)
+                                            .join(' · ')}
+                                        </div>
+                                      </div>
+                                    ))}
+                                  </div>
+                                </section>
+                              )}
+
+                              {certifications.length > 0 && (
+                                <section className="space-y-2">
+                                  <h4 className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                                    Certifications
+                                  </h4>
+                                  <ul className="space-y-1 text-xs text-slate-700">
+                                    {certifications.map((cert, idx) => (
+                                      <li key={idx} className="flex items-start gap-2">
+                                        <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500" />
+                                        <span>
+                                          {typeof cert === 'string'
+                                            ? cert
+                                            : [cert.name || cert.title, cert.issuer, cert.year].filter(Boolean).join(' · ')}
+                                        </span>
+                                      </li>
+                                    ))}
+                                  </ul>
+                                </section>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Compact Collapsible Raw JSON */}
+                      <details className="rounded-lg border border-[#E2E8F0] bg-white">
+                        <summary className="cursor-pointer select-none px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50">
+                          View Raw JSON
+                        </summary>
+                        <pre className="font-mono-num max-h-[360px] overflow-auto border-t border-[#E2E8F0] bg-[#F8FAFC] p-3 text-[11px] leading-relaxed text-slate-700">
+                          {JSON.stringify(
+                            {
+                              updatedResumeJson: updatedJson,
+                              originalResumeJson: originalJson,
+                            },
+                            null,
+                            2
+                          )}
+                        </pre>
+                      </details>
+                    </div>
+                  );
+                })()}
               </TabErrorBoundary>
             )}
           </div>
