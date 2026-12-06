@@ -1,89 +1,246 @@
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 
-function pick(obj, ...keys) {
-  if (!obj || typeof obj !== 'object') return null;
+function isNonEmpty(v) {
+  if (v === undefined || v === null) return false;
+  if (Array.isArray(v)) return v.some((item) => isNonEmpty(item));
+  if (typeof v === 'object') return Object.keys(v).length > 0;
+  return String(v).trim() !== '';
+}
+
+/**
+ * Searches a list of source objects (including common nested sub-objects)
+ * for the first non-empty matching key.
+ */
+function deepPick(sources, ...keys) {
+  const expanded = [];
+  for (const src of sources) {
+    if (!src || typeof src !== 'object') continue;
+    expanded.push(src);
+    for (const sub of ['profile', 'visa', 'jobSearch', 'outreach', 'funnel', 'funnel90d', 'challenges', 'candidate', 'header', 'contact']) {
+      if (src[sub] && typeof src[sub] === 'object') {
+        expanded.push(src[sub]);
+      }
+    }
+  }
   for (const k of keys) {
-    const v = obj[k];
-    if (v !== undefined && v !== null && String(v).trim() !== '') return v;
+    for (const obj of expanded) {
+      if (isNonEmpty(obj[k])) return obj[k];
+    }
   }
   return null;
 }
 
 function formatText(val) {
-  if (val === undefined || val === null) return 'Not provided';
+  if (!isNonEmpty(val)) return 'Not provided';
   if (Array.isArray(val)) {
-    const joined = val.map((v) => String(v).trim()).filter(Boolean).join(', ');
+    const joined = val
+      .map((v) => (typeof v === 'object' && v !== null ? v.name || v.skill || v.label || v.title || JSON.stringify(v) : String(v)))
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .join(', ');
     return joined || 'Not provided';
   }
   if (typeof val === 'boolean') return val ? 'Yes' : 'No';
+  if (typeof val === 'object') {
+    const str = val.label || val.title || val.name || val.text || val.summary || val.verdict;
+    return str ? String(str).trim() : JSON.stringify(val);
+  }
   const s = String(val).trim();
   return s || 'Not provided';
 }
 
+function formatRoles(ep, resumeJson) {
+  const raw =
+    ep?.roles ||
+    ep?.currentAndPastRoles ||
+    ep?.experience ||
+    ep?.workExperience ||
+    ep?.experiences ||
+    resumeJson?.experience ||
+    resumeJson?.workExperience ||
+    resumeJson?.experiences;
+
+  if (!raw) return 'Not provided';
+  if (typeof raw === 'string') return raw.trim() || 'Not provided';
+  if (!Array.isArray(raw) || raw.length === 0) return 'Not provided';
+
+  const lines = raw
+    .map((item) => {
+      if (typeof item === 'string') return item.trim();
+      if (!item || typeof item !== 'object') return '';
+      const title = item.title || item.role || item.position || '';
+      const company = item.company || item.employer || item.companyName || '';
+      const dates =
+        item.dates ||
+        item.duration ||
+        [item.startDate, item.endDate || (item.current ? 'Present' : '')].filter(Boolean).join(' – ');
+      const base = [title, company].filter(Boolean).join(' @ ');
+      return dates ? `${base} (${dates})` : base;
+    })
+    .filter(Boolean);
+
+  return lines.length > 0 ? lines.join('\n') : 'Not provided';
+}
+
+function formatEducation(ep, resumeJson) {
+  const raw = ep?.education || resumeJson?.education;
+  if (!raw) return 'Not provided';
+  if (typeof raw === 'string') return raw.trim() || 'Not provided';
+  const arr = Array.isArray(raw) ? raw : [raw];
+  const lines = arr
+    .map((edu) => {
+      if (typeof edu === 'string') return edu.trim();
+      if (!edu || typeof edu !== 'object') return '';
+      const deg = edu.degree || edu.program || edu.title || '';
+      const inst = edu.institution || edu.school || edu.university || '';
+      const yr = edu.graduationYear || edu.year || edu.dates || '';
+      return [deg, inst, yr].filter(Boolean).join(' — ');
+    })
+    .filter(Boolean);
+
+  return lines.length > 0 ? lines.join('\n') : 'Not provided';
+}
+
+function formatSkills(ep, dossier, resumeJson) {
+  const raw =
+    ep?.topSkills ||
+    ep?.skills ||
+    ep?.verifiedSkills ||
+    dossier?.verifiedSkills ||
+    resumeJson?.skills ||
+    resumeJson?.technicalSkills;
+
+  if (!raw) return 'Not provided';
+  if (typeof raw === 'string') return raw.trim() || 'Not provided';
+  if (Array.isArray(raw)) {
+    const items = raw
+      .flatMap((s) => {
+        if (typeof s === 'string') return [s.trim()];
+        if (s && typeof s === 'object') {
+          if (Array.isArray(s.items || s.skills)) return (s.items || s.skills).map((x) => String(x).trim());
+          return [String(s.name || s.skill || '').trim()];
+        }
+        return [];
+      })
+      .filter(Boolean);
+    return items.length > 0 ? items.slice(0, 20).join(', ') : 'Not provided';
+  }
+  if (typeof raw === 'object') {
+    const items = Object.values(raw)
+      .flatMap((v) => (Array.isArray(v) ? v : String(v || '').split(',')))
+      .map((s) => String(s).trim())
+      .filter(Boolean);
+    return items.length > 0 ? items.slice(0, 20).join(', ') : 'Not provided';
+  }
+  return 'Not provided';
+}
+
 /**
- * Generates and downloads a Crafture-branded A4 PDF brief of all candidate
- * questionnaire inputs (`Candidate_Inputs_<SafeName>.pdf`).
+ * Generates and downloads a Crafture-branded A4 PDF brief (`Candidate_Inputs_<SafeName>.pdf`)
+ * with 2 clean sections:
+ *   1. Questionnaire Inputs
+ *   2. Extracted Resume & Profile Summary
  */
 export function downloadQuestionnairePdf(dossier = {}) {
   const lead = dossier?.lead || dossier || {};
-  const qa =
-    dossier?.questionnaireAnswers ||
-    dossier?.lead?.answers ||
-    lead?.questionnaireAnswers ||
-    lead?.answers ||
+  const qi = dossier?.questionnaireInputs || lead?.questionnaireInputs || {};
+  const qa = dossier?.questionnaireAnswers || dossier?.lead?.answers || lead?.answers || {};
+  const aiReport = dossier?.aiReport || lead?.aiReport || {};
+  const ua = aiReport?.user_answers || dossier?.user_answers || {};
+  const fs = aiReport?.funnel_stages || dossier?.funnel_stages || dossier?.funnelStages || {};
+  const ep = dossier?.extractedProfile || lead?.extractedProfile || {};
+  const resumeJson =
+    dossier?.originalResumeJson ||
+    dossier?.originalResume ||
+    dossier?.resumeProfile ||
+    dossier?.updatedResumeJson ||
     {};
 
-  const fullName = formatText(pick(qa, 'fullName', 'name') ?? lead.name ?? lead.fullName);
-  const email = formatText(pick(qa, 'email') ?? lead.email);
-  const phone = formatText(pick(qa, 'phone', 'whatsapp') ?? lead.phone ?? lead.whatsapp);
-  const targetRole = formatText(pick(qa, 'targetRole', 'role', 'jobTitle') ?? lead.targetRole);
+  // Priority order for candidate questionnaire inputs
+  const qSources = [qi, qa, ua, fs, lead];
 
-  const rawExp = pick(qa, 'experience', 'yoe', 'yearsOfExperience') ?? lead.yoe;
-  const experience =
-    rawExp !== null && rawExp !== undefined && String(rawExp).trim() !== ''
-      ? typeof rawExp === 'number'
-        ? `${rawExp} YOE`
-        : String(rawExp)
-      : 'Not provided';
+  const fullName = formatText(deepPick(qSources, 'fullName', 'name', 'candidateName'));
+  const email = formatText(deepPick(qSources, 'email'));
+  const phone = formatText(deepPick(qSources, 'phone', 'whatsapp', 'phoneNumber'));
+  const targetRole = formatText(deepPick(qSources, 'targetRole', 'role', 'jobTitle'));
 
-  const location = formatText(pick(qa, 'location', 'city', 'country') ?? lead.location);
-  const visaAuth = formatText(pick(qa, 'visaStatus', 'visa', 'workAuth', 'workAuthorization') ?? lead.visaStatus);
-  const linkedinUrl = formatText(pick(qa, 'linkedinUrl', 'linkedin', 'linkedinProfile') ?? lead.linkedinUrl);
+  const rawSelfExp = deepPick(qSources, 'experience', 'experienceYears', 'yoe', 'yearsOfExperience');
+  const selfExp = isNonEmpty(rawSelfExp)
+    ? typeof rawSelfExp === 'number'
+      ? `${rawSelfExp} YOE`
+      : String(rawSelfExp)
+    : 'Not provided';
 
-  const rawJdMatch = pick(qa, 'jdMatch', 'jdMatchPct', 'jdMatchPercentage', 'jdAlignment');
-  const jdMatch =
-    rawJdMatch !== null && rawJdMatch !== undefined && String(rawJdMatch).trim() !== ''
-      ? String(rawJdMatch).includes('%')
-        ? String(rawJdMatch)
-        : `${rawJdMatch}%`
-      : 'Not provided';
+  const qLocation = formatText(deepPick(qSources, 'location', 'city', 'country', 'currentLocation'));
+  const visaAuth = formatText(deepPick(qSources, 'visaStatus', 'visa', 'workAuth', 'workAuthorization'));
+  const linkedinUrl = formatText(deepPick(qSources, 'linkedinUrl', 'linkedin', 'linkedinProfile'));
 
-  const searchMethods = formatText(pick(qa, 'jobSearchMethods', 'searchMethods', 'jobChannels', 'channels'));
-  const externalHelp = formatText(pick(qa, 'externalHelp', 'consultancy', 'usingConsultancy', 'agencyHelp'));
-  const weeklyOutreach = formatText(pick(qa, 'weeklyOutreach', 'outreachPerWeek', 'weeklyColdOutreach'));
-  const monthlyReferrals = formatText(pick(qa, 'monthlyReferrals', 'referralsPerMonth'));
+  const rawJdMatch = deepPick(qSources, 'jdMatch', 'jdMatchPct', 'jdMatchPercentage', 'targetedMatchPct', 'jdAlignment');
+  const jdMatch = isNonEmpty(rawJdMatch)
+    ? String(rawJdMatch).includes('%')
+      ? String(rawJdMatch)
+      : `${rawJdMatch}%`
+    : 'Not provided';
 
-  const apps90d = formatText(pick(qa, 'applications90d', 'applications', 'apps90d', 'totalApplications'));
-  const recruiterScreens = formatText(pick(qa, 'recruiterScreens', 'hrScreens', 'screeningCalls'));
-  const assessments = formatText(pick(qa, 'assessments', 'oas', 'onlineAssessments'));
-  const aiVideoScreens = formatText(pick(qa, 'aiVideoScreens', 'videoScreens', 'aiScreens'));
-  const liveTechnicals = formatText(pick(qa, 'liveTechnicals', 'technicalRounds', 'techRounds'));
-  const finalRounds = formatText(pick(qa, 'finalRounds', 'finals', 'onsiteRounds'));
-  const offers = formatText(pick(qa, 'offers', 'offersCount', 'offersReceived'));
-  const offerStatus = formatText(pick(qa, 'offerStatus', 'joiningStatus'));
+  const searchMethods = formatText(deepPick(qSources, 'jobSearchMethods', 'searchMethods', 'jobChannels', 'channels'));
+  const externalHelp = formatText(deepPick(qSources, 'externalHelp', 'consultancy', 'usingConsultancy', 'agencyHelp'));
+  const weeklyOutreach = formatText(deepPick(qSources, 'weeklyOutreach', 'outreach', 'outreachPerWeek', 'weeklyColdOutreach', 'outreachWeekly'));
+  const monthlyReferrals = formatText(deepPick(qSources, 'monthlyReferrals', 'referralsMonth', 'referralsPerMonth'));
 
-  const biggestChallenge = formatText(pick(qa, 'biggestChallenge', 'challenge', 'primaryChallenge'));
-  const alreadyTried = formatText(pick(qa, 'alreadyTried', 'whatTried', 'pastAttempts', 'triedSolutions'));
-  const mainFrustration = formatText(pick(qa, 'mainFrustration', 'frustration', 'notes', 'additionalNotes'));
-  const dropOffStage = formatText(pick(qa, 'dropOffStage', 'selfReportedDropOff', 'bottleneckStage', 'stuckStage'));
+  const apps90d = formatText(deepPick(qSources, 'applications90d', 'totalApps90d', 'applicationsLast90Days', 'apps90d', 'applications', 'totalApplications'));
+  const recruiterScreens = formatText(deepPick(qSources, 'recruiterScreens', 'calls90d', 'screens', 'hrScreens', 'screeningCalls'));
+  const assessments = formatText(deepPick(qSources, 'assessments', 'assessments90d', 'oas', 'onlineAssessments'));
+  const aiVideoScreens = formatText(deepPick(qSources, 'aiVideoScreens', 'aiInterviews90d', 'videoScreens', 'aiScreens'));
+  const liveTechnicals = formatText(deepPick(qSources, 'liveTechnicals', 'techRounds90d', 'technicalRounds', 'techRounds'));
+  const finalRounds = formatText(deepPick(qSources, 'finalRounds', 'finalRounds90d', 'finals', 'onsiteRounds'));
+  const offers = formatText(deepPick(qSources, 'offers', 'offers90d', 'offersCount', 'offersReceived'));
+  const offerStatus = formatText(deepPick(qSources, 'offerStatus', 'joiningStatus'));
+
+  const biggestChallenge = formatText(deepPick(qSources, 'biggestChallenge', 'challenge', 'primaryChallenge'));
+  const alreadyTried = formatText(deepPick(qSources, 'alreadyTried', 'whatTried', 'pastAttempts', 'triedSolutions'));
+  const mainFrustration = formatText(deepPick(qSources, 'mainFrustration', 'frustration', 'notes', 'additionalNotes'));
+  const dropOffStage = formatText(deepPick(qSources, 'dropOffStage', 'selfReportedDropOff', 'bottleneckStage', 'stuckStage'));
+
+  // Extracted Resume & Profile Summary signals
+  const extSources = [ep, resumeJson, dossier, lead];
+  const extLocation = formatText(deepPick(extSources, 'location', 'city', 'country', 'currentLocation'));
+  const rawExtYoe = deepPick(extSources, 'totalYoe', 'totalExperienceYears', 'yoe', 'experienceYears');
+  const extYoe = isNonEmpty(rawExtYoe)
+    ? typeof rawExtYoe === 'number'
+      ? `${rawExtYoe} YOE`
+      : String(rawExtYoe)
+    : 'Not provided';
+  const inferredSpec = formatText(
+    deepPick(extSources, 'inferredSpecialization', 'specialization', 'domain', 'archetype', 'primaryRole', 'targetRole')
+  );
+  const rolesAndCompanies = formatRoles(ep, resumeJson);
+  const education = formatEducation(ep, resumeJson);
+  const topSkills = formatSkills(ep, dossier, resumeJson);
 
   const score = lead.overallScore ?? lead.score ?? lead.atsScore ?? dossier?.overallScore ?? '—';
-  const detectedPhase =
-    lead.bottleneckPhase ||
-    dossier?.funnelDiagnosis?.phaseName ||
-    dossier?.funnelDiagnosis?.phase ||
-    'Not detected';
+  const detectedPhase = formatText(
+    ep?.detectedPhase ||
+      dossier?.funnelDiagnosis?.phaseName ||
+      dossier?.funnelDiagnosis?.phase ||
+      lead.bottleneckPhase
+  );
+  const primaryBottleneck = formatText(
+    ep?.primaryBottleneck ||
+      dossier?.primaryBottleneck?.title ||
+      dossier?.primaryBottleneck?.label ||
+      dossier?.primaryBottleneck ||
+      dossier?.funnelDiagnosis?.triggerReason ||
+      lead.bottleneckPhase
+  );
+  const targetFitVerdict = formatText(
+    ep?.targetFitVerdict ||
+      ep?.verdict ||
+      dossier?.recruiterVerdict ||
+      dossier?.sixSecondRecruiterVerdict ||
+      dossier?.executiveSummary
+  );
+
   const rawDate = lead.createdAt || dossier?.createdAt;
   const assessmentDate = rawDate
     ? new Date(rawDate).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' })
@@ -143,73 +300,38 @@ export function downloadQuestionnairePdf(dossier = {}) {
       fontSize: 9,
     },
     columnStyles: {
-      0: { cellWidth: 54, fontStyle: 'bold', fillColor: [248, 250, 249], textColor: [51, 65, 85] },
+      0: { cellWidth: 56, fontStyle: 'bold', fillColor: [248, 250, 249], textColor: [51, 65, 85] },
       1: { cellWidth: 'auto' },
     },
   };
 
-  let cursorY = 42;
-
-  // Section 1 — Profile & Visa Status
+  // Section 1 — Questionnaire Inputs
   autoTable(doc, {
     ...tableDefaults,
-    startY: cursorY,
-    head: [['Section 1 — Profile & Visa Status', 'Candidate Response']],
+    startY: 42,
+    head: [['Section 1 — Questionnaire Inputs', 'Candidate Response']],
     body: [
       ['Full Name', fullName],
       ['Email', email],
       ['Phone', phone],
       ['Target Role', targetRole],
-      ['Experience', experience],
-      ['Location', location],
+      ['Experience (Self-Reported)', selfExp],
+      ['Location', qLocation],
       ['Visa / Work Auth', visaAuth],
       ['LinkedIn URL', linkedinUrl],
-    ],
-  });
-
-  cursorY = (doc.lastAutoTable?.finalY || cursorY) + 6;
-
-  // Section 2 — Job Search & Outreach
-  autoTable(doc, {
-    ...tableDefaults,
-    startY: cursorY,
-    head: [['Section 2 — Job Search & Outreach', 'Candidate Response']],
-    body: [
       ['JD Match %', jdMatch],
-      ['Search Methods Selected', searchMethods],
+      ['Job Search Methods', searchMethods],
       ['External Help / Consultancy', externalHelp],
       ['Weekly Outreach', weeklyOutreach],
       ['Monthly Referrals', monthlyReferrals],
-    ],
-  });
-
-  cursorY = (doc.lastAutoTable?.finalY || cursorY) + 6;
-
-  // Section 3 — 90-Day Hiring Funnel Inputs
-  autoTable(doc, {
-    ...tableDefaults,
-    startY: cursorY,
-    head: [['Section 3 — 90-Day Hiring Funnel Inputs', 'Reported Count / Status']],
-    body: [
       ['Applications (90d)', apps90d],
-      ['Recruiter Screens', recruiterScreens],
-      ['Assessments / OAs', assessments],
-      ['AI / Video Screens', aiVideoScreens],
-      ['Live Technicals', liveTechnicals],
-      ['Final Rounds', finalRounds],
-      ['Offers', offers],
+      ['Recruiter Screens (90d)', recruiterScreens],
+      ['Assessments / OAs (90d)', assessments],
+      ['AI / Video Screens (90d)', aiVideoScreens],
+      ['Live Technicals (90d)', liveTechnicals],
+      ['Final Rounds (90d)', finalRounds],
+      ['Offers (90d)', offers],
       ['Offer / Joining Status', offerStatus],
-    ],
-  });
-
-  cursorY = (doc.lastAutoTable?.finalY || cursorY) + 6;
-
-  // Section 4 — Challenges & Past Attempts
-  autoTable(doc, {
-    ...tableDefaults,
-    startY: cursorY,
-    head: [['Section 4 — Challenges & Past Attempts', 'Candidate Notes']],
-    body: [
       ['Biggest Challenge', biggestChallenge],
       ['What They Already Tried', alreadyTried],
       ['Main Frustration / Notes', mainFrustration],
@@ -217,9 +339,30 @@ export function downloadQuestionnairePdf(dossier = {}) {
     ],
   });
 
-  const safeName = (fullName === 'Not provided' ? 'Candidate' : fullName)
-    .replace(/[^a-zA-Z0-9_-]+/g, '_')
-    .replace(/^_+|_+$/g, '') || 'Candidate';
+  const nextY = (doc.lastAutoTable?.finalY || 42) + 8;
+
+  // Section 2 — Extracted Resume & Profile Summary
+  autoTable(doc, {
+    ...tableDefaults,
+    startY: nextY,
+    head: [['Section 2 — Extracted Resume & Profile Summary', 'Auto-Extracted Signal']],
+    body: [
+      ['Location', extLocation],
+      ['Total YOE', extYoe],
+      ['Inferred Specialization', inferredSpec],
+      ['Current & Past Roles / Companies', rolesAndCompanies],
+      ['Education', education],
+      ['Top Skills', topSkills],
+      ['Detected Phase', detectedPhase],
+      ['Primary Bottleneck', primaryBottleneck],
+      ['Target-Fit Verdict', targetFitVerdict],
+    ],
+  });
+
+  const safeName =
+    (fullName === 'Not provided' ? 'Candidate' : fullName)
+      .replace(/[^a-zA-Z0-9_-]+/g, '_')
+      .replace(/^_+|_+$/g, '') || 'Candidate';
 
   doc.save(`Candidate_Inputs_${safeName}.pdf`);
 }

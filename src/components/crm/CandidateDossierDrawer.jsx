@@ -579,8 +579,10 @@ export default function CandidateDossierDrawer({
               <Button
                 variant="secondary"
                 size="sm"
+                disabled={loading}
                 onClick={() => {
                   downloadQuestionnairePdf({ ...dossier, lead: merged, questionnaireAnswers });
+                  downloadQuestionnairePdf({ ...dossier, lead: merged });
                   toast.success('Candidate Inputs PDF downloaded!', 'PDF Exported');
                 }}
               >
@@ -1295,8 +1297,10 @@ export default function CandidateDossierDrawer({
                         <Button
                           variant="emerald"
                           size="sm"
+                          disabled={loading}
                           onClick={() => {
                             downloadQuestionnairePdf({ ...dossier, lead: merged, questionnaireAnswers });
+                            downloadQuestionnairePdf({ ...dossier, lead: merged });
                             toast.success('Candidate Inputs PDF downloaded!', 'PDF Exported');
                           }}
                         >

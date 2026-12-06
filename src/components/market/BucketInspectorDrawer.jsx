@@ -68,9 +68,11 @@ export default function BucketInspectorDrawer({ bucket, onClose, onUpdated }) {
               : totalJds > 0 && jdCount > 0
                 ? Math.round((jdCount / totalJds) * 100)
                 : 0;
+          const rawCat = String(item.category || (item.isCore ? 'Core' : 'Bonus')).toLowerCase();
+          const normalizedCat = rawCat === 'supporting' ? 'Supporting' : (rawCat === 'bonus' ? 'Bonus' : 'Core');
           return {
             name: item.name || item.skill || item.skillName || '',
-            category: item.category || (item.isCore ? 'Core' : 'Bonus'),
+            category: normalizedCat,
             weight: computedWeight,
             jdCount,
             totalJds: Number(item.totalJds ?? totalJds),
@@ -254,6 +256,19 @@ export default function BucketInspectorDrawer({ bucket, onClose, onUpdated }) {
             <Skeleton className="h-56 w-full" />
           ) : tab === 'skills' ? (
             <div className="space-y-4">
+              {/* Tier Summary Counts */}
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 font-medium text-emerald-700">
+                  Core: <span className="font-mono-num">{skills.filter((s) => s.category === 'Core').length}</span>
+                </span>
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 font-medium text-amber-700">
+                  Supporting: <span className="font-mono-num">{skills.filter((s) => s.category === 'Supporting').length}</span>
+                </span>
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 font-medium text-slate-700">
+                  Bonus: <span className="font-mono-num">{skills.filter((s) => s.category === 'Bonus').length}</span>
+                </span>
+              </div>
+
               {/* Add Skill Form */}
               <form
                 onSubmit={handleAddSkill}
@@ -273,6 +288,7 @@ export default function BucketInspectorDrawer({ bucket, onClose, onUpdated }) {
                   className="h-8 rounded-md border border-[#E2E8F0] bg-white px-2 text-xs sm:col-span-3"
                 >
                   <option value="Core">Core</option>
+                  <option value="Supporting">Supporting</option>
                   <option value="Bonus">Bonus</option>
                 </select>
                 <input
@@ -322,21 +338,39 @@ export default function BucketInspectorDrawer({ bucket, onClose, onUpdated }) {
                           </div>
                         </td>
                         <td className="px-3.5 py-2">
-                          <select
-                            value={s.category}
-                            onChange={(e) => {
-                              const val = e.target.value;
-                              setSkills((prev) =>
-                                prev.map((item, i) =>
-                                  i === idx ? { ...item, category: val } : item
-                                )
-                              );
-                            }}
-                            className="h-7 rounded border border-[#E2E8F0] bg-white px-2 text-[11px]"
-                          >
-                            <option value="Core">Core</option>
-                            <option value="Bonus">Bonus</option>
-                          </select>
+                          <div className="flex items-center gap-1.5">
+                            <span
+                              className={`inline-block h-2 w-2 rounded-full ${
+                                s.category === 'Core'
+                                  ? 'bg-emerald-500'
+                                  : s.category === 'Supporting'
+                                    ? 'bg-amber-500'
+                                    : 'bg-slate-400'
+                              }`}
+                            />
+                            <select
+                              value={s.category}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setSkills((prev) =>
+                                  prev.map((item, i) =>
+                                    i === idx ? { ...item, category: val } : item
+                                  )
+                                );
+                              }}
+                              className={`h-7 rounded border px-2 text-[11px] font-medium ${
+                                s.category === 'Core'
+                                  ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                                  : s.category === 'Supporting'
+                                    ? 'border-amber-200 bg-amber-50 text-amber-700'
+                                    : 'border-slate-200 bg-slate-100 text-slate-700'
+                              }`}
+                            >
+                              <option value="Core">Core</option>
+                              <option value="Supporting">Supporting</option>
+                              <option value="Bonus">Bonus</option>
+                            </select>
+                          </div>
                         </td>
                         <td className="px-3.5 py-2">
                           <div className="flex items-center gap-2.5">
