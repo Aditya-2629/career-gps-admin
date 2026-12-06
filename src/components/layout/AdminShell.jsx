@@ -49,7 +49,8 @@ export default function AdminShell() {
   const location = useLocation();
   const fxRate = useFxRate();
 
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState(true);
+  const [pinnedOpen, setPinnedOpen] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
 
   // Live topbar telemetry
@@ -284,7 +285,13 @@ export default function AdminShell() {
 
       {/* Dark Pine-Slate Collapsible Navigation Rail (Desktop) */}
       <aside
-        className={`hidden lg:flex flex-col bg-[#0B1A13] text-emerald-100/80 transition-all duration-200 shrink-0 ${
+        onMouseEnter={() => {
+          if (!pinnedOpen) setCollapsed(false);
+        }}
+        onMouseLeave={() => {
+          if (!pinnedOpen) setCollapsed(true);
+        }}
+        className={`hidden lg:flex lg:sticky lg:top-0 lg:h-screen lg:shrink-0 overflow-y-auto flex-col bg-[#0B1A13] text-emerald-100/80 transition-all duration-200 ${
           collapsed ? 'w-[64px]' : 'w-[240px]'
         }`}
       >
@@ -346,16 +353,22 @@ export default function AdminShell() {
         <div className="space-y-1 border-t border-[#152E22] p-2.5">
           <button
             type="button"
-            onClick={() => setCollapsed((c) => !c)}
+            onClick={() => {
+              const nextPinned = !pinnedOpen;
+              setPinnedOpen(nextPinned);
+              setCollapsed(!nextPinned);
+            }}
             className="hidden w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs font-medium text-emerald-100/70 hover:bg-[#132A1F] hover:text-white lg:flex"
-            title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            title={pinnedOpen ? 'Unpin sidebar (auto-collapse)' : 'Pin sidebar open'}
           >
-            {collapsed ? (
-              <PanelLeftOpen className="h-4 w-4 shrink-0" />
-            ) : (
+            {pinnedOpen ? (
               <PanelLeftClose className="h-4 w-4 shrink-0" />
+            ) : (
+              <PanelLeftOpen className="h-4 w-4 shrink-0" />
             )}
-            {!collapsed && <span>Collapse Rail</span>}
+            {!collapsed && (
+              <span>{pinnedOpen ? 'Collapse Rail' : 'Pin Rail Open'}</span>
+            )}
           </button>
 
           <button
