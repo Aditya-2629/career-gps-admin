@@ -3,6 +3,7 @@ import { AlertCircle, RefreshCw } from 'lucide-react';
 
 const TONE_MAP = {
   neutral: 'bg-slate-100 text-slate-700 border-slate-200',
+  slate: 'bg-slate-100 text-slate-700 border-slate-200',
   forest: 'bg-[#DCFCE7] text-[#15803D] border-[#86EFAC]',
   primary: 'bg-[#DCFCE7] text-[#15803D] border-[#86EFAC]',
   indigo: 'bg-[#DCFCE7] text-[#15803D] border-[#86EFAC]',

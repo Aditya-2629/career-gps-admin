@@ -50,6 +50,7 @@ import {
   COST_MODES,
   APIFY_COST_PER_LEAD,
 } from '../lib/costMode';
+import { useFxRate } from '../lib/fxRate';
 
 function KpiItem({
   label,
@@ -218,7 +219,7 @@ export default function OverviewPage() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [skillRole]);
 
   useEffect(() => {
     loadData();
@@ -279,6 +280,9 @@ export default function OverviewPage() {
         : 0;
 
   const costMode = useCostMode();
+  // Subscribe to the live FX rate so ₹ figures re-render when the rate
+  // changes in Settings (formatInr reads a snapshot otherwise).
+  useFxRate();
   const isOrOnly = costMode === COST_MODES.OPENROUTER;
 
   const orDailyUsd = Number(
@@ -362,7 +366,10 @@ export default function OverviewPage() {
             step3: stepFunnel.step3 ?? stepFunnel.context ?? stepFunnel['6'] ?? 0,
             report: stepFunnel.report ?? stepFunnel['14'] ?? completedCount,
             callBooked: callsBooked,
-            unlocked: leadStats?.stages?.converted ?? 0,
+            // Final funnel stage is "Full Unlocked" — it must count unlocked
+            // leads (stages.unlocked), not converted ones. The Pipeline strip
+            // below already uses stages.unlocked; the funnel must match it.
+            unlocked: leadStats?.stages?.unlocked ?? 0,
           }
         : null;
 
@@ -426,8 +433,8 @@ export default function OverviewPage() {
   return (
     <div className="space-y-5">
       <SectionHeader
-        title="Overview & Live Traffic"
-        subtitle="Real-time visitor sessions, conversion funnel, ghost leads, and LLM spend"
+        title="Overview"
+        subtitle="Live traffic, funnel, and spend"
         actions={
           posthogConfigured && posthogReplayUrl ? (
             <a
@@ -463,7 +470,7 @@ export default function OverviewPage() {
           <span className="font-mono-num font-semibold">
             {formatNumber(callsBookedUnlockPending)}
           </span>
-          <span>Calls Booked — Unlock Pending</span>
+          <span>Calls — unlock pending</span>
           <ArrowRight className="h-3 w-3 opacity-70" />
         </button>
 
@@ -476,7 +483,7 @@ export default function OverviewPage() {
           <span className="font-mono-num font-semibold">
             {formatNumber(followUpsDueToday)}
           </span>
-          <span>Follow-ups Due Today</span>
+          <span>Follow-ups due</span>
           <ArrowRight className="h-3 w-3 opacity-70" />
         </button>
 
@@ -493,7 +500,7 @@ export default function OverviewPage() {
           <span className="font-mono-num font-semibold">
             {formatNumber(ghostWithContact)}
           </span>
-          <span>Ghost Leads with Contact Info</span>
+          <span>Ghost leads with contact</span>
           <ArrowRight className="h-3 w-3 opacity-70" />
         </button>
       </div>
@@ -503,10 +510,10 @@ export default function OverviewPage() {
         <KpiItem
           loading={loading}
           label="Active Now"
-          tooltip="Visitors who sent an active heartbeat on the Career GPS app in the last 5 minutes."
+          tooltip="Active in the last 5 min."
           numericValue={activeNow}
           value={formatNumber(activeNow)}
-          subtext="Last 5m heartbeats"
+          subtext="Last 5 min"
           icon={Activity}
           toneClass="text-[#10B981]"
           pulse={activeNow > 0}
@@ -516,9 +523,7 @@ export default function OverviewPage() {
           label="Visits Today"
           numericValue={visitsToday}
           value={formatNumber(visitsToday)}
-          subtext={
-            posthogConfigured ? 'PostHog Verified' : 'DailyAnalyticsSummary'
-          }
+          subtext={posthogConfigured ? 'PostHog' : 'Daily summary'}
           icon={Users}
           toneClass="text-[#15803D]"
         />
@@ -534,12 +539,12 @@ export default function OverviewPage() {
         <KpiItem
           loading={loading}
           label="Drop-off Rate"
-          tooltip="Percentage of today's visitors who left the assessment before generating their final report."
+          tooltip="Visitors today who left before completing a report."
           numericValue={dropOffRate}
           suffix="%"
           decimals={1}
           value={formatPct(dropOffRate)}
-          subtext="Pre-completion exit"
+          subtext="Left before report"
           icon={TrendingDown}
           toneClass="text-[#F43F5E]"
         />
@@ -548,7 +553,7 @@ export default function OverviewPage() {
           label="Calls Scheduled"
           numericValue={callsBooked}
           value={formatNumber(callsBooked)}
-          subtext="Pipeline scheduled"
+          subtext="Scheduled"
           icon={PhoneCall}
           toneClass="text-[#10B981]"
         />
@@ -584,8 +589,8 @@ export default function OverviewPage() {
                 label="Credit Runway"
                 text={
                   isOrOnly
-                    ? 'Estimates how many more candidate assessments your current OpenRouter balance can power based on OpenRouter-only cost per lead.'
-                    : 'Estimates how many more candidate assessments your balance can power based on complete cost per lead (OpenRouter + Apify).'
+                    ? 'Candidates left on current OpenRouter balance, at OpenRouter-only cost / lead.'
+                    : 'Candidates left on current balance, at complete cost / lead (OpenRouter + Apify).'
                 }
               />
             </div>
@@ -605,7 +610,7 @@ export default function OverviewPage() {
 
           <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3">
             <div className="flex items-center gap-2 text-xs text-slate-600">
-              <span>Monthly Budget Estimator:</span>
+              <span>Monthly estimate:</span>
               <span className="font-mono-num font-semibold text-[#15803D]">
                 {formatNumber(estMonthlyLeads)} leads/mo
               </span>
@@ -638,7 +643,7 @@ export default function OverviewPage() {
             <span>Pipeline</span>
             <InfoTooltip
               label="Pipeline Stages"
-              text="Shows how many leads sit in each sales & unlock stage, from New capture through Converted."
+              text="Leads in each stage, from New to Converted."
             />
           </span>
           <span className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs text-slate-700">

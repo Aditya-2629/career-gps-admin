@@ -129,6 +129,13 @@ export default function KeyPoolMatrix({ pools = null, loading = false, onRefresh
     (sum, [, list]) => sum + (Array.isArray(list) ? list.length : 0),
     0
   );
+  const flatKeys = entries.flatMap(([, list]) =>
+    Array.isArray(list) ? list : []
+  );
+  const activeKeys = flatKeys.filter((k) => k.status === 'active').length;
+  const cooldownKeys = flatKeys.filter(
+    (k) => k.status === 'cooldown' || k.status === 'exhausted'
+  ).length;
 
   return (
     <Surface className="overflow-hidden">
@@ -139,8 +146,8 @@ export default function KeyPoolMatrix({ pools = null, loading = false, onRefresh
             <h2 className="text-sm font-semibold text-[#0F172A]">
               API Key Pool &amp; Round-Robin Matrix
             </h2>
-            <p className="text-xs text-slate-500">
-              Live rotating cursor distribution, multi-key injection, and manual overrides
+            <p className="font-mono-num text-xs text-slate-500">
+              {totalKeys} keys · {activeKeys} active · {cooldownKeys} cooldown
             </p>
           </div>
         </div>
@@ -284,11 +291,19 @@ export default function KeyPoolMatrix({ pools = null, loading = false, onRefresh
                         : item.status === 'exhausted'
                           ? 'rose'
                           : 'neutral';
+                  // Only show a remaining-time suffix when the backend
+                  // actually returned one; otherwise "Cooldown 0s" /
+                  // "Exhausted (0m)" would be wrong.
+                  const cooldownSecs = Number(item.cooldownRemainingSec ?? 0);
                   const statusLabel =
                     item.status === 'cooldown'
-                      ? `Cooldown ${item.cooldownRemainingSec}s`
+                      ? cooldownSecs > 0
+                        ? `Cooldown ${cooldownSecs}s`
+                        : 'Cooldown'
                       : item.status === 'exhausted'
-                        ? `Exhausted (${Math.ceil(item.cooldownRemainingSec / 60)}m)`
+                        ? cooldownSecs > 0
+                          ? `Exhausted (${Math.ceil(cooldownSecs / 60)}m)`
+                          : 'Exhausted'
                         : item.status === 'disabled'
                           ? 'Paused'
                           : 'Active';

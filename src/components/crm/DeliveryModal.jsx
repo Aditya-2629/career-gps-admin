@@ -36,7 +36,12 @@ export default function DeliveryModal({ candidate, onClose, onDelivered }) {
     (candidateId ? `${candidateAppBase}/report/${candidateId}` : `${candidateAppBase}/report`);
 
   const templates = loadMessageTemplates();
-  const [selectedTpl, setSelectedTpl] = useState('unlocked_delivery');
+  const templateKeys = Object.keys(templates);
+  const [selectedTpl, setSelectedTpl] = useState(
+    templateKeys.includes('unlocked_delivery')
+      ? 'unlocked_delivery'
+      : templateKeys[0] || ''
+  );
 
   const [sendEmail, setSendEmail] = useState(Boolean(email));
   const [sendWhatsApp, setSendWhatsApp] = useState(Boolean(phone));
@@ -133,6 +138,10 @@ export default function DeliveryModal({ candidate, onClose, onDelivered }) {
       setError('Select at least one attachment: Full Report or Updated Resume.');
       return;
     }
+    if (!sendEmail && !sendWhatsApp) {
+      setError('Select at least one channel: Email or WhatsApp.');
+      return;
+    }
     setError('');
     setSuccess('');
     setSending(true);
@@ -170,7 +179,7 @@ export default function DeliveryModal({ candidate, onClose, onDelivered }) {
       exit={{ opacity: 0 }}
       transition={{ duration: 0.15 }}
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-3 sm:p-4 backdrop-blur-xs"
-      onClick={onClose}
+      onClick={() => onClose?.()}
     >
       <motion.div
         initial={{ opacity: 0, scale: 0.95, y: 8 }}
@@ -189,13 +198,11 @@ export default function DeliveryModal({ candidate, onClose, onDelivered }) {
                   ? 'Send Full Report (Link + PDF)'
                   : 'Send Updated ATS Resume (.docx)'}
             </h3>
-            <p className="text-xs text-slate-500">
-              Deliver {includeReport && attachDocx ? 'unlocked report link and ATS .docx' : includeReport ? 'unlocked report link and PDF' : 'tailored ATS .docx resume'} to {name}
-            </p>
+            <p className="text-xs text-slate-500">To {name}</p>
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={() => onClose?.()}
             className="cursor-pointer rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
             aria-label="Close delivery modal"
           >
@@ -417,7 +424,7 @@ export default function DeliveryModal({ candidate, onClose, onDelivered }) {
             )}
 
             <div className="flex items-center gap-2">
-              <Button type="button" variant="secondary" onClick={onClose}>
+              <Button type="button" variant="secondary" onClick={() => onClose?.()}>
                 Cancel
               </Button>
               <Button

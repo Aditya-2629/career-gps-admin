@@ -2,12 +2,33 @@ import React, { useState } from 'react';
 import { motion } from 'framer-motion';
 import { Eye, Unlock, ExternalLink, GripVertical } from 'lucide-react';
 import { Badge } from '../ui/Primitives';
-import { useToast } from '../ui/ToastProvider';
+import { useCostMode, COST_MODES } from '../../lib/costMode';
 import {
   formatInr,
+  formatUsd,
   getScoreTone,
   normalizeWhatsAppUrl,
 } from '../../lib/format';
+
+/* Adaptive cost formatting: a real run cost must never render as ₹0.00
+   just because it is smaller than the display precision. */
+function formatCostUsd(v) {
+  const n = Number(v);
+  if (!Number.isFinite(n) || n <= 0) return '$0.00';
+  if (n < 0.0001) {
+    return `$${n.toFixed(6).replace(/0+$/, '').replace(/\.$/, '')}`;
+  }
+  if (n < 0.01) return formatUsd(n, 4);
+  return formatUsd(n, 2);
+}
+
+function formatCostInr(usd) {
+  const n = Number(usd);
+  if (!Number.isFinite(n) || n <= 0) return '₹0';
+  const s = formatInr(n, n < 0.01 ? 4 : 2);
+  if (Number(s.replace(/[^0-9.]/g, '')) === 0) return '₹<0.01';
+  return s;
+}
 
 const COLUMNS = [
   { key: 'new', label: 'New', dot: 'bg-slate-400' },
@@ -18,6 +39,7 @@ const COLUMNS = [
 ];
 
 function normalizeStage(row) {
+  if (!row || typeof row !== 'object') return 'new';
   const raw = String(row.leadStage || row.pipelineStage || 'new').toLowerCase();
   if (raw === 'call_booked') return 'scheduled';
   if (raw === 'placed') return 'converted';
@@ -31,9 +53,11 @@ export default function KanbanBoard({
   onSelectLead,
   onQuickUnlock,
 }) {
-  const toast = useToast();
+  const costMode = useCostMode();
+  const isOrOnly = costMode === COST_MODES.OPENROUTER;
   const [draggingId, setDraggingId] = useState(null);
   const [dragOverCol, setDragOverCol] = useState(null);
+  const rows = (leads || []).filter(Boolean);
 
   function handleDragStart(e, leadId) {
     setDraggingId(leadId);
@@ -47,14 +71,11 @@ export default function KanbanBoard({
     setDraggingId(null);
     setDragOverCol(null);
     if (!id) return;
-    const item = leads.find((l) => String(l._id || l.id) === String(id));
+    const item = rows.find((l) => String(l._id || l.id) === String(id));
     if (!item) return;
+    // No toast here: the parent toasts only after the API confirms the move.
+    // Toasting before the call reported success for moves that then failed.
     if (normalizeStage(item) !== targetStage) {
-      const targetCol = COLUMNS.find((c) => c.key === targetStage);
-      toast.success(
-        `Moved ${item.name || item.candidateName || 'Candidate'} to ${targetCol?.label || targetStage}`,
-        'Stage Updated'
-      );
       onMoveStage?.(item, targetStage);
     }
   }
@@ -62,7 +83,7 @@ export default function KanbanBoard({
   return (
     <div className="flex gap-3.5 overflow-x-auto pb-2">
       {COLUMNS.map((col) => {
-        const items = leads.filter((l) => normalizeStage(l) === col.key);
+        const items = rows.filter((l) => normalizeStage(l) === col.key);
         const isOver = dragOverCol === col.key;
 
         return (
@@ -76,7 +97,7 @@ export default function KanbanBoard({
             onDrop={(e) => handleDrop(e, col.key)}
             className={`flex min-w-[270px] flex-1 flex-col rounded-xl border transition-colors ${
               isOver
-                ? 'border-[#6366F1] bg-indigo-50/40'
+                ? 'border-[#15803D] bg-emerald-50/60'
                 : 'border-[#E2E8F0] bg-[#F8FAFC]'
             }`}
           >
@@ -100,14 +121,28 @@ export default function KanbanBoard({
                   Drop lead here
                 </div>
               ) : (
-                items.map((row) => {
-                  const id = row._id || row.id;
+                items.map((row, cardIdx) => {
+                  const id = row._id || row.id || `card-${cardIdx}`;
                   const score = Number(
                     row.overallScore ?? row.score ?? row.atsScore ?? 0
                   );
-                  const costUsd = Number(
+                  // Same cost-mode rule as the table's Run Cost column:
+                  // OR-only mode strips the Apify share; Complete shows total.
+                  const totalCostUsd = Number(
                     row.aiCostUsd ?? row.runCostUsd ?? row.costUsd ?? 0
                   );
+                  const costUsd = isOrOnly
+                    ? Number(
+                        row.openrouterCostUsd ??
+                          row.orCostUsd ??
+                          (row.costBreakdown?.apify != null
+                            ? Math.max(
+                                0,
+                                totalCostUsd - Number(row.costBreakdown.apify)
+                              )
+                            : totalCostUsd)
+                      )
+                    : totalCostUsd;
                   const unlocked = Boolean(
                     row.isUnlocked ||
                       row.reportUnlocked ||
@@ -153,13 +188,13 @@ export default function KanbanBoard({
                           <span className="font-mono-num">{score}/100</span>
                         </Badge>
                         {row.bottleneckPhase && (
-                          <Badge tone="emerald">{row.bottleneckPhase}</Badge>
+                          <Badge tone="amber">{row.bottleneckPhase}</Badge>
                         )}
                       </div>
 
                       <div className="mt-2.5 flex items-center justify-between border-t border-slate-100 pt-2">
                         <span className="font-mono-num text-[11px] text-slate-500">
-                          {formatInr(costUsd, 2)}
+                          {formatCostUsd(costUsd)} / {formatCostInr(costUsd)}
                         </span>
 
                         <div className="flex items-center gap-1">

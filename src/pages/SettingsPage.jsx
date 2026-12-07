@@ -152,6 +152,7 @@ export default function SettingsPage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [savedMsg, setSavedMsg] = useState('');
+  const [mainSavedOk, setMainSavedOk] = useState(false);
 
   const [teaserModeEnabled, setTeaserModeEnabled] = useState(true);
   const [teaserPercentage, setTeaserPercentage] = useState(50);
@@ -169,6 +170,7 @@ export default function SettingsPage() {
   const [copiedWebhook, setCopiedWebhook] = useState(false);
   const [templates, setTemplates] = useState(() => loadMessageTemplates());
   const [savingTpl, setSavingTpl] = useState(false);
+  const [tplSavedOk, setTplSavedOk] = useState(false);
   const [socialLinksConfig, setSocialLinksConfig] = useState(() =>
     normalizeSocialLinksConfig(null)
   );
@@ -273,6 +275,8 @@ export default function SettingsPage() {
         aiPaused,
       });
       setSavedMsg('System, Teaser & AI Guardrail settings saved.');
+      setMainSavedOk(true);
+      setTimeout(() => setMainSavedOk(false), 3000);
       toast.success('System, Teaser & AI Guardrail settings saved!', 'Settings Saved');
     } catch (err) {
       setError(err.message || 'Failed to save settings.');
@@ -346,6 +350,8 @@ export default function SettingsPage() {
     } catch {
       setSavedMsg('Templates saved locally.');
     } finally {
+      setTplSavedOk(true);
+      setTimeout(() => setTplSavedOk(false), 3000);
       setSavingTpl(false);
     }
   }
@@ -450,7 +456,7 @@ export default function SettingsPage() {
     <div className="space-y-5">
       <SectionHeader
         title="System & Teaser Controls"
-        subtitle="Manage global 50% Teaser Blur mode, AI pause guardrail, MongoDB storage, and booking webhooks"
+        subtitle="Teaser gate, AI guardrail, storage, webhooks & templates"
       />
 
       <ErrorBanner error={error} onRetry={loadSettings} />
@@ -482,9 +488,8 @@ export default function SettingsPage() {
                     </Badge>
                   </div>
                   <p className="mt-1 text-xs text-slate-500">
-                    When enabled, new candidate reports blur the bottom{' '}
-                    {100 - teaserPercentage}% of insights until unlocked by an
-                    admin or after a booked strategy call.
+                    Blurs the bottom {100 - teaserPercentage}% of new reports
+                    until unlocked.
                   </p>
                 </div>
 
@@ -577,7 +582,7 @@ export default function SettingsPage() {
                   rows={3}
                   value={ctaSubtext}
                   onChange={(e) => setCtaSubtext(e.target.value)}
-                  placeholder="Book your free 1-on-1 strategy session or connect on WhatsApp to unlock all line-by-line bullet rewrites, LinkedIn SEO prompts, and your updated ATS resume."
+                  placeholder="Book a free 1-on-1 session to unlock all bullet rewrites and your ATS resume."
                   className="w-full rounded-lg border border-[#E2E8F0] p-2.5 text-xs leading-relaxed text-[#0F172A] placeholder:text-slate-400 focus:border-[#15803D] focus:outline-none"
                 />
               </div>
@@ -611,8 +616,7 @@ export default function SettingsPage() {
                       </Badge>
                     </div>
                     <p className="mt-0.5 text-[11px] text-slate-500">
-                      Emergency kill-switch to halt new OpenRouter/LLM runs
-                      during quota spikes.
+                      Kill-switch: halts new LLM runs during quota spikes.
                     </p>
                   </div>
                 </div>
@@ -633,10 +637,16 @@ export default function SettingsPage() {
                 </button>
               </div>
 
-              <div className="flex justify-end border-t border-[#E2E8F0] pt-4">
+              <div className="flex items-center justify-end gap-3 border-t border-[#E2E8F0] pt-4">
+                {mainSavedOk && (
+                  <span className="flex items-center gap-1.5 text-xs font-medium text-emerald-700">
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    Saved
+                  </span>
+                )}
                 <Button type="submit" disabled={saving}>
                   <Save className="h-3.5 w-3.5" />
-                  {saving ? 'Saving…' : 'Save Settings'}
+                  {saving ? 'Saving…' : mainSavedOk ? 'Saved' : 'Save Settings'}
                 </Button>
               </div>
             </Surface>
@@ -696,8 +706,7 @@ export default function SettingsPage() {
                   </h2>
                 </div>
                 <p className="mb-2.5 text-xs text-slate-500">
-                  Paste into SuperProfile or Calendly to auto-mark leads as Call
-                  Booked.
+                  Paste into Calendly to auto-mark leads as Call Booked.
                 </p>
                 <div className="flex items-center gap-2">
                   <input
@@ -762,7 +771,7 @@ export default function SettingsPage() {
                       </div>
                       <p className="mt-1 text-[11px] leading-relaxed text-slate-500">
                         {ctaSubtext ||
-                          'Book your free 1-on-1 strategy session or connect on WhatsApp to unlock all line-by-line bullet rewrites and your updated ATS resume.'}
+                          'Book a free 1-on-1 session to unlock all bullet rewrites and your ATS resume.'}
                       </p>
                       <div className="mt-2.5 inline-flex rounded-lg bg-[#15803D] px-3 py-1.5 text-[11px] font-medium text-white">
                         {fomoCtaLabel || 'Book 15-Min Strategy Call to Unlock'}
@@ -804,6 +813,12 @@ export default function SettingsPage() {
                 </p>
               </div>
               <div className="flex items-center gap-2">
+                {tplSavedOk && (
+                  <span className="flex items-center gap-1.5 text-xs font-medium text-emerald-700">
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    Saved
+                  </span>
+                )}
                 <Button
                   type="button"
                   size="sm"
@@ -832,7 +847,7 @@ export default function SettingsPage() {
                   disabled={savingTpl}
                 >
                   <Save className="h-3.5 w-3.5" />
-                  {savingTpl ? 'Saving…' : 'Save Templates'}
+                  {savingTpl ? 'Saving…' : tplSavedOk ? 'Saved' : 'Save Templates'}
                 </Button>
               </div>
             </div>
@@ -929,8 +944,7 @@ export default function SettingsPage() {
                   </Badge>
                 </div>
                 <p className="mt-1 text-xs text-slate-500">
-                  Controls every ₹ figure across Topbar, Overview, CRM, Dossier,
-                  and Telemetry simultaneously.
+                  Sets every ₹ figure across the console.
                 </p>
               </div>
             </div>
@@ -1017,8 +1031,7 @@ export default function SettingsPage() {
                   </Badge>
                 </div>
                 <p className="mt-1 text-xs text-slate-500">
-                  Control community CTA and social links rendered in candidate
-                  web reports and downloaded PDFs.
+                  Links shown in candidate web reports and PDFs.
                 </p>
               </div>
 

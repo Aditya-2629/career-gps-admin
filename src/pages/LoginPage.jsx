@@ -55,7 +55,7 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="flex min-h-screen bg-[#F8FAF9]">
+    <div className="flex min-h-screen bg-[#F8FAFC] text-[#0F172A]">
       {/* Left Brand Rail */}
       <div className="hidden w-[400px] shrink-0 flex-col justify-between bg-[#0B1A13] p-8 text-emerald-100/80 lg:flex">
         <div className="flex items-center gap-2.5">
@@ -74,14 +74,12 @@ export default function LoginPage() {
           </div>
         </div>
 
-        <div className="space-y-4">
+        <div className="space-y-3">
           <h2 className="text-xl font-semibold tracking-[-0.02em] text-white">
-            Internal control plane for assessments, CRM, and market intelligence.
+            Assessments, CRM, and market intelligence — in one place.
           </h2>
           <p className="text-xs leading-relaxed text-emerald-100/70">
-            Monitor live visitor funnels, inspect candidate dossiers, override
-            resume bullets, unlock 50% teaser reports, and manage OpenRouter
-            spend &amp; JD scrapers from a single workspace.
+            Live funnels, candidate dossiers, and LLM spend.
           </p>
         </div>
 
@@ -105,10 +103,10 @@ export default function LoginPage() {
           </div>
 
           <h1 className="text-lg font-semibold tracking-[-0.02em] text-[#0F172A]">
-            Sign in to Admin Console
+            Sign in
           </h1>
-          <p className="mt-1 text-xs text-slate-500">
-            Authenticate with your Crafture administrator credentials.
+          <p className="mt-1 text-xs text-[#64748B]">
+            Admin Console — Crafture Career GPS
           </p>
 
           {sessionExpired && !error && (
@@ -117,10 +115,7 @@ export default function LoginPage() {
               className="mt-4 flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800"
             >
               <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" />
-              <span>
-                Session expired or invalid admin credentials. Please sign in
-                again.
-              </span>
+              <span>Session expired. Please sign in again.</span>
             </div>
           )}
 
@@ -145,13 +140,13 @@ export default function LoginPage() {
                 <Mail className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-slate-400" />
                 <input
                   id="admin-email"
-                  type="text"
+                  type="email"
                   required
                   autoComplete="username"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="inspiracustomer@gmail.com"
-                  className="h-9 w-full rounded-lg border border-[#E2E8F0] bg-white pr-3 pl-9 text-xs text-[#0F172A] placeholder:text-slate-400 focus:border-[#15803D] focus:outline-none"
+                  placeholder="admin@crafture.me"
+                  className="h-9 w-full rounded-lg border border-[#E2E8F0] bg-white pr-3 pl-9 text-xs text-[#0F172A] placeholder:text-slate-400 focus:border-[#15803D] focus:outline-none focus:ring-2 focus:ring-[#15803D]/20"
                 />
               </div>
             </div>
@@ -173,7 +168,7 @@ export default function LoginPage() {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••••••"
-                  className="h-9 w-full rounded-lg border border-[#E2E8F0] bg-white pr-9 pl-9 text-xs text-[#0F172A] placeholder:text-slate-400 focus:border-[#15803D] focus:outline-none"
+                  className="h-9 w-full rounded-lg border border-[#E2E8F0] bg-white pr-9 pl-9 text-xs text-[#0F172A] placeholder:text-slate-400 focus:border-[#15803D] focus:outline-none focus:ring-2 focus:ring-[#15803D]/20"
                 />
                 <button
                   type="button"

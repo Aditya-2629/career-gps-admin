@@ -4,12 +4,20 @@
   --font-sans: "Plus Jakarta Sans", "Inter", system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 
+  /* Crafture Green — primary actions only */
   --color-forest-primary: #15803D;
   --color-forest-hover: #166534;
   --color-forest-soft: #DCFCE7;
   --color-forest-tint: #F0FDF4;
   --color-forest-ring: #22C55E;
   --color-rail-bg: #0B1A13;
+
+  /* Clean light-first operations console */
+  --color-canvas: #F8FAFC;
+  --color-card: #FFFFFF;
+  --color-border: #E2E8F0;
+  --color-ink: #0F172A;
+  --color-muted: #64748B;
 }
 
 :root {
@@ -19,20 +27,25 @@
   --brand-tint: #F0FDF4;
   --brand-ring: #22C55E;
   --rail-bg: #0B1A13;
+  --canvas: #F8FAFC;
+  --card: #FFFFFF;
+  --border: #E2E8F0;
+  --ink: #0F172A;
+  --muted: #64748B;
 }
 
 @layer base {
   html {
     font-family: var(--font-sans);
     font-size: 14px;
-    background-color: #F8FAF9;
+    background-color: #F8FAFC;
     color: #0F172A;
     -webkit-tap-highlight-color: transparent;
   }
 
   body {
     min-height: 100vh;
-    background-color: #F8FAF9;
+    background-color: #F8FAFC;
     overflow-x: hidden;
   }
 
@@ -62,6 +75,52 @@
   input[type="range"] {
     accent-color: #15803D;
   }
+
+  /* Crisp, data-first tables: short headers, tabular numbers, no walls of text */
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-variant-numeric: tabular-nums;
+  }
+  th {
+    text-align: left;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: #64748B;
+    white-space: nowrap;
+  }
+  td {
+    font-size: 13px;
+    color: #0F172A;
+    vertical-align: middle;
+  }
+  td, th {
+    font-variant-numeric: tabular-nums;
+  }
+  tbody tr {
+    border-top: 1px solid #E2E8F0;
+  }
+  tbody tr:hover {
+    background-color: #F8FAFC;
+  }
+}
+
+@layer components {
+  /* Single source for the console card: white on canvas, 1px border */
+  .admin-card {
+    border-radius: 0.75rem;
+    border: 1px solid #E2E8F0;
+    background-color: #FFFFFF;
+  }
+  .admin-label {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: #64748B;
+  }
 }
 
 .font-mono-num {
@@ -70,6 +129,11 @@
 }
 
 .tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Alias kept for clarity in JSX: tabular numbers for every metric / cost */
+.tnum {
   font-variant-numeric: tabular-nums;
 }
 

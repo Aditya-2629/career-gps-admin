@@ -36,12 +36,12 @@ import { useFxRate } from '../../lib/fxRate';
 import { CostModeToggle } from '../../lib/costMode';
 
 const NAV_ITEMS = [
-  { to: '/', label: 'Overview & Live Traffic', icon: Activity, end: true },
-  { to: '/candidates', label: 'Candidates CRM', icon: Users },
-  { to: '/telemetry', label: 'Cost & LLM Telemetry', icon: Cpu },
-  { to: '/market-engine', label: 'Market JD & Scraper', icon: Database },
-  { to: '/knowledge-base', label: 'Self-Learning & KB', icon: BookOpen },
-  { to: '/settings', label: 'System & Teaser', icon: Sliders },
+  { to: '/', label: 'Overview', icon: Activity, end: true },
+  { to: '/candidates', label: 'Candidates', icon: Users },
+  { to: '/market-engine', label: 'Market Engine', icon: Database },
+  { to: '/telemetry', label: 'Telemetry', icon: Cpu },
+  { to: '/knowledge-base', label: 'Knowledge Base', icon: BookOpen },
+  { to: '/settings', label: 'Settings', icon: Sliders },
 ];
 
 export default function AdminShell() {
@@ -69,7 +69,6 @@ export default function AdminShell() {
 
   // Cmd+K Quick Search Palette
   const [cmdOpen, setCmdOpen] = useState(false);
-  const [cmdQuery, setCmdQuery] = useState('');
 
   const fetchTopbarStatus = useCallback(async () => {
     const [ovRes, balRes, setRes] = await Promise.allSettled([
@@ -170,15 +169,6 @@ export default function AdminShell() {
     navigate('/login', { replace: true });
   }
 
-  function handleCmdSubmit(e) {
-    e.preventDefault();
-    const q = cmdQuery.trim();
-    if (!q) return;
-    setCmdOpen(false);
-    setCmdQuery('');
-    navigate(`/candidates?q=${encodeURIComponent(q)}`);
-  }
-
   const apiHost = (() => {
     try {
       return new URL(backendUrl).host;
@@ -188,7 +178,7 @@ export default function AdminShell() {
   })();
 
   return (
-    <div className="flex min-h-screen bg-[#F8FAF9] text-[#0F172A]">
+    <div className="flex min-h-screen bg-[#F8FAFC] text-[#0F172A]">
       {/* Mobile Sidebar Slide-Over with AnimatePresence */}
       <AnimatePresence>
         {mobileOpen && (
@@ -236,14 +226,14 @@ export default function AdminShell() {
               </div>
 
               {/* Navigation Links with sliding layoutId indicator */}
-              <nav className="flex-1 space-y-1 px-2.5 py-3" aria-label="Primary Mobile">
+              <nav className="flex-1 space-y-1 overflow-x-hidden px-2.5 py-3" aria-label="Primary Mobile">
                 {NAV_ITEMS.map(({ to, label, icon: Icon, end }) => (
                   <NavLink
                     key={to}
                     to={to}
                     end={end}
                     className={({ isActive }) =>
-                      `relative flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] font-medium transition-colors ${
+                      `relative flex items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-2 text-[13px] font-medium transition-colors ${
                         isActive
                           ? 'text-white'
                           : 'text-emerald-100/70 hover:bg-[#132A1F] hover:text-white'
@@ -291,7 +281,7 @@ export default function AdminShell() {
         onMouseLeave={() => {
           if (!pinnedOpen) setCollapsed(true);
         }}
-        className={`hidden lg:flex lg:sticky lg:top-0 lg:h-screen lg:shrink-0 overflow-y-auto flex-col bg-[#0B1A13] text-emerald-100/80 transition-all duration-200 ${
+        className={`hidden lg:flex lg:sticky lg:top-0 lg:h-screen lg:shrink-0 overflow-y-auto overflow-x-hidden flex-col bg-[#0B1A13] text-emerald-100/80 transition-[width] duration-300 ease-in-out ${
           collapsed ? 'w-[64px]' : 'w-[240px]'
         }`}
       >
@@ -317,7 +307,7 @@ export default function AdminShell() {
         </div>
 
         {/* Navigation Links with sliding layoutId indicator */}
-        <nav className="flex-1 space-y-1 px-2.5 py-3" aria-label="Primary">
+        <nav className="flex-1 space-y-1 overflow-x-hidden px-2.5 py-3" aria-label="Primary">
           {NAV_ITEMS.map(({ to, label, icon: Icon, end }) => (
             <NavLink
               key={to}
@@ -325,7 +315,7 @@ export default function AdminShell() {
               end={end}
               title={collapsed ? label : undefined}
               className={({ isActive }) =>
-                `relative flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] font-medium transition-colors ${
+                `relative flex items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-2 text-[13px] font-medium transition-colors ${
                   isActive
                     ? 'text-white'
                     : 'text-emerald-100/70 hover:bg-[#132A1F] hover:text-white'
@@ -401,7 +391,7 @@ export default function AdminShell() {
             <button
               type="button"
               onClick={() => setCmdOpen(true)}
-              className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#E2E8F0] bg-[#F8FAF9] text-xs text-slate-500 transition-colors hover:border-[#15803D] hover:bg-white sm:w-60 sm:justify-between sm:px-2.5"
+              className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] text-xs text-slate-500 transition-colors hover:border-[#15803D] hover:bg-white sm:w-60 sm:justify-between sm:px-2.5"
               aria-label="Search"
               title="Quick Search (⌘K)"
             >
@@ -419,7 +409,7 @@ export default function AdminShell() {
           <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto py-1 sm:gap-2">
             {/* Live Active Visitors */}
             <div
-              className="flex h-7 items-center gap-1.5 rounded-md border border-[#E2E8F0] bg-[#F8FAF9] px-2 text-[11px] font-medium whitespace-nowrap sm:px-2.5"
+              className="flex h-7 items-center gap-1.5 rounded-md border border-[#E2E8F0] bg-[#F8FAFC] px-2 text-[11px] font-medium whitespace-nowrap sm:px-2.5"
               title={`Backend: ${backendUrl}`}
             >
               <span className="relative flex h-2 w-2">
@@ -447,7 +437,7 @@ export default function AdminShell() {
             <button
               type="button"
               onClick={() => navigate('/telemetry')}
-              className="flex h-7 cursor-pointer items-center gap-1.5 rounded-md border border-[#E2E8F0] bg-[#F8FAF9] px-2 text-[11px] font-medium whitespace-nowrap hover:border-[#15803D] hover:bg-slate-100 sm:px-2.5"
+              className="flex h-7 cursor-pointer items-center gap-1.5 rounded-md border border-[#E2E8F0] bg-[#F8FAFC] px-2 text-[11px] font-medium whitespace-nowrap hover:border-[#15803D] hover:bg-slate-100 sm:px-2.5"
               title={`OpenRouter Credits Remaining (₹${fxRate}/USD)`}
             >
               <Wallet className="h-3.5 w-3.5 text-[#15803D]" />
