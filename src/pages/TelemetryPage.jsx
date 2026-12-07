@@ -1,5 +1,4 @@
 import React, { useEffect, useState, useCallback, useMemo } from 'react';
-import { Link } from 'react-router-dom';
 import {
   ResponsiveContainer,
   BarChart,
@@ -17,7 +16,6 @@ import {
   Trash2,
   Radio,
   Cpu,
-  KeyRound,
 } from 'lucide-react';
 import { api } from '../lib/api';
 import {
@@ -39,10 +37,10 @@ import {
 import InfoTooltip from '../components/ui/InfoTooltip';
 import CountUp from '../components/motion/CountUp';
 import SpotlightCard from '../components/motion/SpotlightCard';
+import KeyPoolMatrix from '../components/telemetry/KeyPoolMatrix';
 import ModelSwitcherCard, {
   PIPELINE_TASKS,
   CORE_PIPELINE_TASKS,
-  computeTaskCostUsd,
   computePipelineUnitCost,
   normalizeModelId,
 } from '../components/telemetry/ModelSwitcherCard';
@@ -53,8 +51,15 @@ import {
   APIFY_COST_PER_LEAD,
 } from '../lib/costMode';
 
+const TABS = [
+  { id: 'logs', label: 'Live AI Logs' },
+  { id: 'keys', label: 'API Key Pool' },
+  { id: 'routing', label: 'Model Routing' },
+];
+
 export default function TelemetryPage() {
   const fxRate = useFxRate();
+  const [activeTab, setActiveTab] = useState('logs');
   const [estMonthlyLeads, setEstMonthlyLeads] = useState(250);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -68,6 +73,7 @@ export default function TelemetryPage() {
   const [orModels, setOrModels] = useState([]);
   const [engineConfig, setEngineConfig] = useState(null);
   const [stats, setStats] = useState(null);
+  const [rrPools, setRrPools] = useState(null);
 
   // Live Task -> Model switcher state
   const [savedTaskModels, setSavedTaskModels] = useState({});
@@ -78,7 +84,7 @@ export default function TelemetryPage() {
   const loadTelemetry = useCallback(async () => {
     setError('');
     try {
-      const [balRes, qRes, fbRes, modRes, cfgRes, stRes] =
+      const [balRes, qRes, fbRes, modRes, cfgRes, stRes, keysRes] =
         await Promise.allSettled([
           api.getOpenRouterBalance(),
           api.getLlmCallsAndQuotas(),
@@ -86,6 +92,7 @@ export default function TelemetryPage() {
           api.getOpenRouterModels(),
           api.getEngineConfig(),
           api.getStats(),
+          api.getEngineKeys(),
         ]);
 
       if (balRes.status === 'fulfilled') setBalance(balRes.value);
@@ -106,6 +113,9 @@ export default function TelemetryPage() {
       }
       if (stRes.status === 'fulfilled') {
         setStats(stRes.value?.stats || stRes.value);
+      }
+      if (keysRes.status === 'fulfilled') {
+        setRrPools(keysRes.value?.pools || keysRes.value);
       }
 
       if (
@@ -248,18 +258,20 @@ export default function TelemetryPage() {
 
   // Real configured routing from /api/admin/engine/config
   const routing = engineConfig?.routing || {};
+  const globalPrimary = routing.primaryModel || 'Not configured';
+  const globalFallback = routing.fallbackModel || 'openai/gpt-oss-120b';
   const configuredRoutes = [
     {
       id: 'primary_fallback',
-      from: routing.primaryModel || 'Not configured',
-      to: routing.fallbackModel || 'Not configured',
-      label: 'Global Primary → Fallback Route',
+      from: globalPrimary,
+      to: globalFallback,
+      label: 'Global Primary → Fallback',
       status: routing.primaryModel ? 'ACTIVE' : 'UNSET',
     },
     ...PIPELINE_TASKS.map((t) => ({
       id: t.key,
       from: draftTaskModels[t.key] || savedTaskModels[t.key] || 'Default',
-      to: routing.fallbackModel || 'openai/gpt-oss-120b',
+      to: globalFallback,
       label: t.label,
       status: 'ACTIVE',
     })),
@@ -282,7 +294,7 @@ export default function TelemetryPage() {
     <div className="space-y-5">
       <SectionHeader
         title="Cost & LLM Telemetry"
-        subtitle={`OpenRouter credit balance (₹${fxRate}/USD), live task-to-model switcher, latency & call logs`}
+        subtitle={`OpenRouter balance (₹${fxRate}/USD), model routing, latency & call logs`}
         actions={
           <>
             <Button
@@ -331,11 +343,7 @@ export default function TelemetryPage() {
                   </span>
                   <InfoTooltip
                     label="Runway"
-                    text={
-                      isOrOnly
-                        ? 'Live account credits divided by live estimated OpenRouter cost per candidate across all active tasks.'
-                        : 'Live account credits divided by complete estimated cost per candidate (OpenRouter + Apify $0.008).'
-                    }
+                    text="Live credits divided by live estimated cost per candidate."
                   />
                 </span>
                 <Wallet className="h-4 w-4 text-[#15803D]" />
@@ -394,7 +402,7 @@ export default function TelemetryPage() {
                   <span>Total LLM Calls Logged</span>
                   <InfoTooltip
                     label="P50 / P95 Latency"
-                    text="P50 is the median AI response time; P95 is the slowest 5% tail latency."
+                    text="P50 is median response time; P95 is the slowest 5% tail."
                   />
                 </span>
                 <Zap className="h-4 w-4 text-[#10B981]" />
@@ -420,7 +428,7 @@ export default function TelemetryPage() {
                   <span>Failed / Retried Runs (30d)</span>
                   <InfoTooltip
                     label="Fallback Routing"
-                    text="Automatic failover to backup AI models when a primary provider hits rate limits."
+                    text="Automatic failover to backup models on rate limits."
                   />
                 </span>
                 <ShieldAlert className="h-4 w-4 text-[#F43F5E]" />
@@ -436,214 +444,247 @@ export default function TelemetryPage() {
         </SpotlightCard>
       </div>
 
-      {/* Active AI Pipeline & Model Switcher */}
-      <ModelSwitcherCard
-        models={orModels}
-        savedTaskModels={savedTaskModels}
-        draftTaskModels={draftTaskModels}
-        onChangeModel={(taskKey, modelId) =>
-          setDraftTaskModels((prev) => ({ ...prev, [taskKey]: modelId }))
-        }
-        onSave={handleSaveModels}
-        saving={savingModels}
-        savedNotice={modelsSavedNotice}
-        loading={loading}
-      />
-
-      {/* Configured Routing + Latency Chart */}
-      <div className="grid gap-4 lg:grid-cols-12">
-        <Surface className="p-5 lg:col-span-5">
-          <h2 className="text-sm font-semibold text-[#0F172A]">
-            Configured Primary → Fallback Routing
-          </h2>
-          <p className="mb-3 text-xs text-slate-500">
-            Live task-to-model assignments from /api/admin/engine/config
-          </p>
-
-          {loading ? (
-            <Skeleton className="h-48 w-full" />
-          ) : (
-            <div className="space-y-2">
-              {configuredRoutes.map((r) => (
-                <div
-                  key={r.id}
-                  className="rounded-lg border border-[#E2E8F0] px-3.5 py-2"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-[#0F172A]">
-                      {r.label}
-                    </span>
-                    <Badge tone="emerald">{r.status}</Badge>
-                  </div>
-                  <div className="font-mono-num mt-1 truncate text-[11px] text-slate-500">
-                    {r.from} → {r.to}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </Surface>
-
-        <Surface className="min-w-0 p-5 lg:col-span-7">
-          <h2 className="text-sm font-semibold text-[#0F172A]">
-            Average Model Latency
-          </h2>
-          <p className="mb-3 text-xs text-slate-500">
-            Response latency (ms) by model across recent calls
-          </p>
-          {loading ? (
-            <Skeleton className="h-52 w-full" />
-          ) : latencyChart.length > 0 ? (
-            <div className="h-[220px] w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart
-                  data={latencyChart}
-                  margin={{ top: 8, right: 8, left: -12, bottom: 0 }}
-                >
-                  <CartesianGrid
-                    strokeDasharray="3 3"
-                    vertical={false}
-                    stroke="#E2E8F0"
-                  />
-                  <XAxis
-                    dataKey="model"
-                    tick={{ fontSize: 11, fill: '#64748B' }}
-                    axisLine={{ stroke: '#E2E8F0' }}
-                    tickLine={false}
-                  />
-                  <YAxis
-                    tick={{ fontSize: 11, fill: '#64748B' }}
-                    axisLine={false}
-                    tickLine={false}
-                  />
-                  <Tooltip
-                    contentStyle={{
-                      backgroundColor: '#0B1A13',
-                      borderColor: '#152E22',
-                      borderRadius: '8px',
-                      color: '#fff',
-                      fontSize: '12px',
-                    }}
-                  />
-                  <Bar
-                    dataKey="latencyMs"
-                    name="Avg Latency (ms)"
-                    fill="#15803D"
-                    radius={[4, 4, 0, 0]}
-                    barSize={28}
-                    isAnimationActive={true}
-                    animationDuration={650}
-                  />
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-          ) : (
-            <EmptyState
-              icon={RefreshCw}
-              title="No latency metrics yet"
-              description="Model latency bars will render once calls are recorded."
-            />
-          )}
-        </Surface>
+      {/* Tabs */}
+      <div className="flex gap-1 border-b border-[#E2E8F0]">
+        {TABS.map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => setActiveTab(tab.id)}
+            className={`cursor-pointer px-3.5 py-2 text-xs font-medium ${
+              activeTab === tab.id
+                ? 'border-b-2 border-[#15803D] text-[#15803D]'
+                : 'text-slate-500 hover:text-[#0F172A]'
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
       </div>
 
-      {/* API Key Pools Link (Single source of truth on Market & Keys) */}
-      <Surface className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5">
-        <div className="flex items-center gap-2 text-xs text-slate-600">
-          <KeyRound className="h-4 w-4 text-[#15803D]" />
-          <span>
-            Manage Multi-Provider API Key Pools (OpenRouter, Groq, Gemini,
-            Apify) and Round-Robin toggles
-          </span>
-        </div>
-        <Link
-          to="/market-engine"
-          className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#E2E8F0] bg-white px-3 text-xs font-medium text-[#0F172A] hover:bg-slate-50"
-        >
-          Open Key Pool Manager →
-        </Link>
-      </Surface>
+      {activeTab === 'logs' && (
+        <div className="space-y-5">
+          {/* Avg latency by model */}
+          <Surface className="min-w-0 p-5">
+            <h2 className="text-sm font-semibold text-[#0F172A]">
+              Average Model Latency
+            </h2>
+            <p className="mb-3 text-xs text-slate-500">
+              Response latency (ms) by model across recent calls
+            </p>
+            {loading ? (
+              <Skeleton className="h-52 w-full" />
+            ) : latencyChart.length > 0 ? (
+              <div className="h-[220px] w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart
+                    data={latencyChart}
+                    margin={{ top: 8, right: 8, left: -12, bottom: 0 }}
+                  >
+                    <CartesianGrid
+                      strokeDasharray="3 3"
+                      vertical={false}
+                      stroke="#E2E8F0"
+                    />
+                    <XAxis
+                      dataKey="model"
+                      tick={{ fontSize: 11, fill: '#64748B' }}
+                      axisLine={{ stroke: '#E2E8F0' }}
+                      tickLine={false}
+                    />
+                    <YAxis
+                      tick={{ fontSize: 11, fill: '#64748B' }}
+                      axisLine={false}
+                      tickLine={false}
+                    />
+                    <Tooltip
+                      contentStyle={{
+                        backgroundColor: '#0B1A13',
+                        borderColor: '#152E22',
+                        borderRadius: '8px',
+                        color: '#fff',
+                        fontSize: '12px',
+                      }}
+                    />
+                    <Bar
+                      dataKey="latencyMs"
+                      name="Avg Latency (ms)"
+                      fill="#15803D"
+                      radius={[4, 4, 0, 0]}
+                      barSize={28}
+                      isAnimationActive={true}
+                      animationDuration={650}
+                    />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            ) : (
+              <EmptyState
+                icon={RefreshCw}
+                title="No latency metrics yet"
+                description="Model latency bars will render once calls are recorded."
+              />
+            )}
+          </Surface>
 
-      {/* Recent LLM Calls Table */}
-      <Surface className="overflow-hidden">
-        <div className="border-b border-[#E2E8F0] px-5 py-3.5">
-          <h2 className="text-sm font-semibold text-[#0F172A]">
-            Recent LLM Call Log
-          </h2>
-        </div>
-        {loading ? (
-          <div className="space-y-2 p-5">
-            {Array.from({ length: 5 }).map((_, i) => (
-              <Skeleton key={i} className="h-9 w-full" />
-            ))}
-          </div>
-        ) : recentCalls.length === 0 ? (
-          <EmptyState
-            icon={Cpu}
-            title="No recent LLM calls"
-            description="Recent OpenRouter and gateway invocations will stream here."
-          />
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="border-b border-[#E2E8F0] bg-[#F8FAFC] text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                <tr>
-                  <th className="px-4 py-2.5">Stage</th>
-                  <th className="px-4 py-2.5">Model</th>
-                  <th className="px-4 py-2.5">Tokens</th>
-                  <th className="px-4 py-2.5">Latency</th>
-                  <th className="px-4 py-2.5">Cost (USD / ₹)</th>
-                  <th className="px-4 py-2.5">Status</th>
-                  <th className="px-4 py-2.5 text-right">Time</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#E2E8F0]">
-                {recentCalls.slice(0, 50).map((c, idx) => {
-                  const hasCostError =
-                    c.costSource === 'openrouter_cost_error' ||
-                    c.costUsd === null ||
-                    c.costUsd === undefined;
-                  const cost = Number(c.costUsd ?? 0);
-                  const ok = c.status !== 'AGENT_FAILED' && c.status !== 'error';
-                  return (
-                    <tr key={c.id || idx} className="hover:bg-slate-50/70">
-                      <td className="px-4 py-2.5 font-medium text-[#0F172A]">
-                        {c.stage || c.agent || 'LLM Call'}
-                      </td>
-                      <td className="font-mono-num px-4 py-2.5 text-slate-700">
-                        {c.model || '—'}
-                      </td>
-                      <td className="font-mono-num px-4 py-2.5 text-slate-600">
-                        {formatNumber(c.totalTokens ?? 0)}
-                      </td>
-                      <td className="font-mono-num px-4 py-2.5 text-slate-600">
-                        {c.latencyMs != null ? `${c.latencyMs}ms` : '—'}
-                      </td>
-                      <td className="font-mono-num px-4 py-2.5 text-slate-700">
-                        {hasCostError ? (
-                          <Badge tone="rose">
-                            Cost Error: {c.costError || 'Unavailable'}
-                          </Badge>
-                        ) : (
-                          `${formatUsd(cost, 4)} (${formatInr(cost, 2)})`
-                        )}
-                      </td>
-                      <td className="px-4 py-2.5">
-                        <Badge tone={ok ? 'emerald' : 'rose'}>
-                          {c.status || 'SUCCESS'}
-                        </Badge>
-                      </td>
-                      <td className="font-mono-num px-4 py-2.5 text-right text-[11px] text-slate-500">
-                        {formatRelativeTime(c.timestamp)}
-                      </td>
+          {/* Recent LLM Calls Table */}
+          <Surface className="overflow-hidden">
+            <div className="border-b border-[#E2E8F0] px-5 py-3.5">
+              <h2 className="text-sm font-semibold text-[#0F172A]">
+                Recent LLM Call Log
+              </h2>
+            </div>
+            {loading ? (
+              <div className="space-y-2 p-5">
+                {Array.from({ length: 5 }).map((_, i) => (
+                  <Skeleton key={i} className="h-9 w-full" />
+                ))}
+              </div>
+            ) : recentCalls.length === 0 ? (
+              <EmptyState
+                icon={Cpu}
+                title="No recent LLM calls"
+                description="Recent OpenRouter and gateway invocations will stream here."
+              />
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-[#E2E8F0] bg-[#F8FAFC] text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                    <tr>
+                      <th className="px-4 py-2.5">Time</th>
+                      <th className="px-4 py-2.5">Stage</th>
+                      <th className="px-4 py-2.5">Model</th>
+                      <th className="px-4 py-2.5">Latency</th>
+                      <th className="px-4 py-2.5">Cost (USD / ₹)</th>
+                      <th className="px-4 py-2.5">Status</th>
                     </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </Surface>
+                  </thead>
+                  <tbody className="divide-y divide-[#E2E8F0]">
+                    {recentCalls.slice(0, 50).map((c, idx) => {
+                      const hasCostError =
+                        c.costSource === 'openrouter_cost_error' ||
+                        c.costUsd === null ||
+                        c.costUsd === undefined;
+                      const cost = Number(c.costUsd ?? 0);
+                      const ok =
+                        c.status !== 'AGENT_FAILED' && c.status !== 'error';
+                      return (
+                        <tr key={c.id || idx} className="hover:bg-slate-50/70">
+                          <td className="font-mono-num px-4 py-2.5 text-[11px] text-slate-500">
+                            {formatRelativeTime(c.timestamp)}
+                          </td>
+                          <td className="px-4 py-2.5 font-medium text-[#0F172A]">
+                            {c.stage || c.agent || 'LLM Call'}
+                          </td>
+                          <td className="font-mono-num px-4 py-2.5 text-slate-700">
+                            {c.model || '—'}
+                          </td>
+                          <td className="font-mono-num px-4 py-2.5 text-slate-600">
+                            {c.latencyMs != null ? `${c.latencyMs}ms` : '—'}
+                          </td>
+                          <td className="font-mono-num px-4 py-2.5 text-slate-700">
+                            {hasCostError ? (
+                              <Badge tone="rose">
+                                Cost Error: {c.costError || 'Unavailable'}
+                              </Badge>
+                            ) : (
+                              `${formatUsd(cost, 4)} (${formatInr(cost, 2)})`
+                            )}
+                          </td>
+                          <td className="px-4 py-2.5">
+                            <Badge tone={ok ? 'emerald' : 'rose'}>
+                              {c.status || 'SUCCESS'}
+                            </Badge>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </Surface>
+        </div>
+      )}
+
+      {activeTab === 'keys' && (
+        <KeyPoolMatrix
+          pools={rrPools}
+          loading={loading}
+          onRefresh={loadTelemetry}
+        />
+      )}
+
+      {activeTab === 'routing' && (
+        <div className="space-y-5">
+          {/* Global primary → fallback cascade */}
+          <Surface className="flex flex-wrap items-center gap-x-3 gap-y-2 px-5 py-3.5">
+            <span className="text-xs font-semibold text-[#0F172A]">
+              Global cascade
+            </span>
+            <span className="font-mono-num rounded-md bg-slate-100 px-2 py-0.5 text-[11px] text-slate-700">
+              {globalPrimary}
+            </span>
+            <span className="text-xs text-slate-400">→</span>
+            <span className="font-mono-num rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] text-emerald-800">
+              {globalFallback}
+            </span>
+            <Badge tone={routing.primaryModel ? 'emerald' : 'amber'}>
+              {routing.primaryModel ? 'ACTIVE' : 'UNSET'}
+            </Badge>
+            <span className="text-[11px] text-slate-500">
+              :free / Groq models bill $0 on OpenRouter.
+            </span>
+          </Surface>
+
+          {/* Active AI Pipeline & Model Switcher */}
+          <ModelSwitcherCard
+            models={orModels}
+            savedTaskModels={savedTaskModels}
+            draftTaskModels={draftTaskModels}
+            onChangeModel={(taskKey, modelId) =>
+              setDraftTaskModels((prev) => ({ ...prev, [taskKey]: modelId }))
+            }
+            onSave={handleSaveModels}
+            saving={savingModels}
+            savedNotice={modelsSavedNotice}
+            loading={loading}
+          />
+
+          {/* Configured Routing */}
+          <Surface className="p-5">
+            <h2 className="text-sm font-semibold text-[#0F172A]">
+              Configured Primary → Fallback Routing
+            </h2>
+            <p className="mb-3 text-xs text-slate-500">
+              Live task-to-model assignments from /api/admin/engine/config
+            </p>
+
+            {loading ? (
+              <Skeleton className="h-48 w-full" />
+            ) : (
+              <div className="space-y-2">
+                {configuredRoutes.map((r) => (
+                  <div
+                    key={r.id}
+                    className="rounded-lg border border-[#E2E8F0] px-3.5 py-2"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-[#0F172A]">
+                        {r.label}
+                      </span>
+                      <Badge tone="emerald">{r.status}</Badge>
+                    </div>
+                    <div className="font-mono-num mt-1 truncate text-[11px] text-slate-500">
+                      {r.from} → {r.to}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </Surface>
+        </div>
+      )}
     </div>
   );
 }

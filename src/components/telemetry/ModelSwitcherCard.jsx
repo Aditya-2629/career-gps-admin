@@ -142,8 +142,7 @@ export default function ModelSwitcherCard({
               Active AI Pipeline &amp; Model Switcher
             </h2>
             <p className="text-xs text-slate-500">
-              Test OpenRouter models per task to see live cost &amp; runway
-              impact before saving
+              Per-task model. Edit to preview cost, then save to apply.
             </p>
           </div>
         </div>
@@ -186,8 +185,9 @@ export default function ModelSwitcherCard({
           ))}
         </div>
       ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
+        <>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
             <thead className="border-b border-[#E2E8F0] bg-[#F8FAFC] text-[11px] font-semibold uppercase tracking-wider text-slate-500">
               <tr>
                 <th className="px-4 py-2.5">Task Name</th>
@@ -210,11 +210,13 @@ export default function ModelSwitcherCard({
                 );
                 const selected =
                   matchedOption?.id || rawSelected || DEFAULT_GATEWAY_MODEL;
+                // OpenRouter-only model cost: :free / Groq models bill $0.
+                // (Apify is added separately at pipeline level, not per task.)
                 const estUsd = computeTaskCostUsd(
                   task,
                   selected,
                   modelsById,
-                  false
+                  true
                 );
                 const isModified =
                   selected &&
@@ -243,43 +245,52 @@ export default function ModelSwitcherCard({
                       </Badge>
                     </td>
                     <td className="px-4 py-2.5">
-                      <select
-                        value={selected}
-                        onChange={(e) =>
-                          onChangeModel(task.key, e.target.value)
-                        }
-                        className="font-mono-num h-8 w-full max-w-md rounded-lg border border-[#E2E8F0] bg-white px-2.5 text-[11px] text-[#0F172A] focus:border-[#15803D] focus:outline-none"
-                      >
-                        {!modelsById.has(selected) && (
-                          <option value={selected}>{selected}</option>
+                      <div className="flex items-center gap-2">
+                        <select
+                          value={selected}
+                          onChange={(e) =>
+                            onChangeModel(task.key, e.target.value)
+                          }
+                          className="font-mono-num h-8 w-full max-w-md rounded-lg border border-[#E2E8F0] bg-white px-2.5 text-[11px] text-[#0F172A] focus:border-[#15803D] focus:outline-none"
+                        >
+                          {!modelsById.has(selected) && (
+                            <option value={selected}>{selected}</option>
+                          )}
+                          {popularModels.length > 0 && (
+                            <optgroup label="Popular Crafture Models">
+                              {popularModels.map((m) => (
+                                <option key={m.id} value={m.id}>
+                                  {m.id} ($
+                                  {Number(m.promptPricePer1M ?? 0).toFixed(2)}{' '}
+                                  in / $
+                                  {Number(m.completionPricePer1M ?? 0).toFixed(
+                                    2
+                                  )}{' '}
+                                  out)
+                                </option>
+                              ))}
+                            </optgroup>
+                          )}
+                          {otherModels.length > 0 && (
+                            <optgroup label="All OpenRouter Models">
+                              {otherModels.map((m) => (
+                                <option key={m.id} value={m.id}>
+                                  {m.id} ($
+                                  {Number(m.promptPricePer1M ?? 0).toFixed(2)}{' '}
+                                  in / $
+                                  {Number(m.completionPricePer1M ?? 0).toFixed(
+                                    2
+                                  )}{' '}
+                                  out)
+                                </option>
+                              ))}
+                            </optgroup>
+                          )}
+                        </select>
+                        {isGroqOrFreeTask(selected) && (
+                          <Badge tone="emerald">Free</Badge>
                         )}
-                        {popularModels.length > 0 && (
-                          <optgroup label="Popular Crafture Models">
-                            {popularModels.map((m) => (
-                              <option key={m.id} value={m.id}>
-                                {m.id} ($
-                                {Number(m.promptPricePer1M ?? 0).toFixed(2)} in /
-                                $
-                                {Number(m.completionPricePer1M ?? 0).toFixed(2)}{' '}
-                                out)
-                              </option>
-                            ))}
-                          </optgroup>
-                        )}
-                        {otherModels.length > 0 && (
-                          <optgroup label="All OpenRouter Models">
-                            {otherModels.map((m) => (
-                              <option key={m.id} value={m.id}>
-                                {m.id} ($
-                                {Number(m.promptPricePer1M ?? 0).toFixed(2)} in /
-                                $
-                                {Number(m.completionPricePer1M ?? 0).toFixed(2)}{' '}
-                                out)
-                              </option>
-                            ))}
-                          </optgroup>
-                        )}
-                      </select>
+                      </div>
                     </td>
                     <td className="font-mono-num px-4 py-2.5 text-right font-semibold text-[#0F172A]">
                       {formatUsd(estUsd, 5)} · {formatInr(estUsd, 2)}
@@ -289,7 +300,12 @@ export default function ModelSwitcherCard({
               })}
             </tbody>
           </table>
-        </div>
+          </div>
+          <div className="border-t border-[#E2E8F0] px-5 py-2.5 text-[11px] text-slate-500">
+            :free and Groq models cost $0 — use them as zero-cost fallbacks.
+            On failure a task falls back to the configured fallback model.
+          </div>
+        </>
       )}
     </Surface>
   );

@@ -6,6 +6,8 @@ import {
   Activity,
   Users,
   Cpu,
+  Database,
+  BookOpen,
   Sliders,
   Download,
   RefreshCw,
@@ -15,10 +17,12 @@ import {
 import { api } from '../../lib/api';
 
 const QUICK_ACTIONS = [
-  { id: 'overview', label: 'Go to Overview', to: '/', icon: Activity },
-  { id: 'crm', label: 'Go to Candidates CRM', to: '/candidates', icon: Users },
-  { id: 'telemetry', label: 'Go to Telemetry', to: '/telemetry', icon: Cpu },
-  { id: 'settings', label: 'Go to Settings', to: '/settings', icon: Sliders },
+  { id: 'overview', label: 'Overview', to: '/', icon: Activity },
+  { id: 'crm', label: 'Candidates', to: '/candidates', icon: Users },
+  { id: 'market-engine', label: 'Market Engine', to: '/market-engine', icon: Database },
+  { id: 'telemetry', label: 'Telemetry', to: '/telemetry', icon: Cpu },
+  { id: 'knowledge-base', label: 'Knowledge Base', to: '/knowledge-base', icon: BookOpen },
+  { id: 'settings', label: 'Settings', to: '/settings', icon: Sliders },
   { id: 'export', label: 'Export Leads CSV', action: 'export', icon: Download },
   { id: 'refresh', label: 'Refresh All Data', action: 'refresh', icon: RefreshCw },
 ];
@@ -133,7 +137,7 @@ export default function CommandPalette({ open, onClose, onRefresh }) {
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search candidates by name, email, phone, role or jump…"
+                placeholder="Search candidates, or jump to a page…"
                 className="h-11 flex-1 bg-transparent px-3 text-xs text-[#0F172A] placeholder:text-slate-400 focus:outline-none"
               />
               <button
@@ -149,7 +153,7 @@ export default function CommandPalette({ open, onClose, onRefresh }) {
               {matchingLeads.length > 0 && (
                 <div>
                   <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                    Candidates (Enter to open Dossier)
+                    Candidates
                   </div>
                   <div className="space-y-0.5">
                     {matchingLeads.map((l) => (
@@ -180,7 +184,7 @@ export default function CommandPalette({ open, onClose, onRefresh }) {
               {matchingActions.length > 0 && (
                 <div>
                   <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                    Quick Navigation &amp; Actions
+                    Pages &amp; Actions
                   </div>
                   <div className="space-y-0.5">
                     {matchingActions.map((item) => {
@@ -198,6 +202,12 @@ export default function CommandPalette({ open, onClose, onRefresh }) {
                       );
                     })}
                   </div>
+                </div>
+              )}
+
+              {matchingLeads.length === 0 && matchingActions.length === 0 && (
+                <div className="px-2 py-6 text-center text-xs text-slate-500">
+                  No matches for “{query.trim()}”.
                 </div>
               )}
             </div>

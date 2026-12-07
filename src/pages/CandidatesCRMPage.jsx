@@ -47,6 +47,7 @@ import {
 import CandidateDossierDrawer from '../components/crm/CandidateDossierDrawer';
 import KanbanBoard from '../components/crm/KanbanBoard';
 import { useCostMode, CostModeToggle, COST_MODES } from '../lib/costMode';
+import { useFxRate } from '../lib/fxRate';
 
 const SMART_PRESETS = [
   { id: 'all', label: 'All Leads' },
@@ -55,6 +56,26 @@ const SMART_PRESETS = [
   { id: 'follow_up', label: 'Follow-up Today' },
   { id: 'high_score', label: 'High Score 75+' },
 ];
+
+/* Adaptive cost formatting: a real run cost must never render as $0.000
+   (or ₹0.00) just because it is smaller than the display precision. */
+function formatCostUsd(v) {
+  const n = Number(v);
+  if (!Number.isFinite(n) || n <= 0) return '$0.00';
+  if (n < 0.0001) {
+    return `$${n.toFixed(6).replace(/0+$/, '').replace(/\.$/, '')}`;
+  }
+  if (n < 0.01) return formatUsd(n, 4);
+  return formatUsd(n, 2);
+}
+
+function formatCostInr(usd) {
+  const n = Number(usd);
+  if (!Number.isFinite(n) || n <= 0) return '₹0';
+  const s = formatInr(n, n < 0.01 ? 4 : 2);
+  if (Number(s.replace(/[^0-9.]/g, '')) === 0) return '₹<0.01';
+  return s;
+}
 
 export default function CandidatesCRMPage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -93,6 +114,10 @@ export default function CandidatesCRMPage() {
   const [copiedId, setCopiedId] = useState(null);
 
   const costMode = useCostMode();
+  // Subscribe to the live FX rate so ₹ figures re-render when the rate
+  // changes in Settings (formatInr reads a snapshot otherwise). This page
+  // has no auto-refresh interval, so without this the ₹ column goes stale.
+  useFxRate();
   const isOrOnly = costMode === COST_MODES.OPENROUTER;
 
   useEffect(() => {
@@ -311,6 +336,13 @@ export default function CandidatesCRMPage() {
     );
     try {
       await api.updateLead(id, { stage: targetStage });
+      // Success toast only after the API confirms the move (previously the
+      // Kanban board toasted before the call, so a failed move still
+      // reported success).
+      toast.success(
+        `Moved ${leadRow.name || leadRow.candidateName || 'Candidate'} to ${targetStage}`,
+        'Stage Updated'
+      );
     } catch (err) {
       setError(err.message || 'Failed to update stage.');
       await loadLeads();
@@ -576,7 +608,7 @@ export default function CandidatesCRMPage() {
         cell: ({ getValue }) => {
           const val = getValue();
           return val ? (
-            <Badge tone="emerald">{val}</Badge>
+            <Badge tone="amber">{val}</Badge>
           ) : (
             <span className="text-slate-400">—</span>
           );
@@ -651,7 +683,7 @@ export default function CandidatesCRMPage() {
           const usd = getValue();
           return (
             <span className="font-mono-num text-[11px] text-slate-600">
-              {formatUsd(usd, 3)} / {formatInr(usd, 2)}
+              {formatCostUsd(usd)} / {formatCostInr(usd)}
             </span>
           );
         },
@@ -736,7 +768,7 @@ export default function CandidatesCRMPage() {
     <div className="space-y-4">
       <SectionHeader
         title="Candidates CRM"
-        subtitle="Excel-grade lead grid, dossier inspection, bullet overrides, 1-click unlock & dual DOCX export"
+        subtitle="Leads, dossiers, unlock & export"
         actions={
           <>
             {/* Table | Board Toggle */}
@@ -982,7 +1014,7 @@ export default function CandidatesCRMPage() {
           <EmptyState
             icon={Users}
             title="No matching candidates found"
-            description="Adjust your search query or faceted filters, or wait for new Career GPS assessments."
+            description="Adjust search or filters."
             action={
               leads.length > 0 && (
                 <Button variant="secondary" size="sm" onClick={resetFilters}>
@@ -1107,15 +1139,15 @@ export default function CandidatesCRMPage() {
             animate={{ y: 0, opacity: 1, scale: 1 }}
             exit={{ y: 32, opacity: 0, scale: 0.96 }}
             transition={{ type: 'spring', damping: 26, stiffness: 350 }}
-            className="fixed bottom-5 left-1/2 z-30 flex -translate-x-1/2 flex-wrap items-center justify-center gap-2.5 rounded-2xl border border-[#152E22] bg-[#0B1A13]/95 px-4 py-2.5 text-xs text-white shadow-2xl backdrop-blur-md max-w-[calc(100vw-1.5rem)]"
+            className="fixed bottom-5 left-1/2 z-30 flex -translate-x-1/2 flex-wrap items-center justify-center gap-2.5 rounded-2xl border border-[#E2E8F0] bg-white px-4 py-2.5 text-xs text-[#0F172A] shadow-xl max-w-[calc(100vw-1.5rem)]"
           >
-            <span className="font-mono-num font-semibold text-emerald-400">
+            <span className="font-mono-num font-semibold text-[#15803D]">
               Selected {selectedIdList.length}
             </span>
-            <span className="h-4 w-px bg-[#152E22]" />
+            <span className="h-4 w-px bg-[#E2E8F0]" />
             <Button
               size="sm"
-              variant="emerald"
+              variant="primary"
               disabled={bulkBusy}
               onClick={handleBulkUnlock}
             >
@@ -1129,16 +1161,16 @@ export default function CandidatesCRMPage() {
                 if (e.target.value) handleBulkMoveStage(e.target.value);
                 e.target.value = '';
               }}
-              className="h-7 rounded-md border border-[#152E22] bg-[#0F241A] px-2 text-xs text-emerald-100 focus:outline-none"
+              className="h-7 rounded-md border border-[#E2E8F0] bg-white px-2 text-xs text-slate-700 focus:border-[#15803D] focus:outline-none"
             >
-              <option value="" disabled className="bg-[#0B1A13]">
+              <option value="" disabled>
                 Move Stage…
               </option>
-              <option value="new" className="bg-[#0B1A13]">New</option>
-              <option value="scheduled" className="bg-[#0B1A13]">Call Booked</option>
-              <option value="follow_up" className="bg-[#0B1A13]">Follow-Up</option>
-              <option value="unlocked" className="bg-[#0B1A13]">Unlocked</option>
-              <option value="converted" className="bg-[#0B1A13]">Converted</option>
+              <option value="new">New</option>
+              <option value="scheduled">Call Booked</option>
+              <option value="follow_up">Follow-Up</option>
+              <option value="unlocked">Unlocked</option>
+              <option value="converted">Converted</option>
             </select>
             <Button
               size="sm"
@@ -1151,7 +1183,7 @@ export default function CandidatesCRMPage() {
             <button
               type="button"
               onClick={() => setSelectedIds({})}
-              className="cursor-pointer text-[11px] text-slate-400 hover:text-white transition-colors ml-1"
+              className="cursor-pointer text-[11px] text-slate-500 hover:text-[#0F172A] transition-colors ml-1"
             >
               Clear
             </button>

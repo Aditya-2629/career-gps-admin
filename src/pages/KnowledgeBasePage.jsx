@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import {
   BookOpen,
   Lightbulb,
@@ -7,9 +7,11 @@ import {
   Check,
   X,
   Edit3,
+  Search,
+  FileText,
 } from 'lucide-react';
 import { api } from '../lib/api';
-import { formatDate } from '../lib/format';
+import { formatDate, formatNumber } from '../lib/format';
 import {
   SectionHeader,
   Surface,
@@ -20,13 +22,26 @@ import {
   ErrorBanner,
 } from '../components/ui/Primitives';
 
+const CATEGORIES = [
+  { value: 'all', label: 'All categories' },
+  { value: 'bullet_rewrite', label: 'Bullet Rewrite' },
+  { value: 'linkedin_hook', label: 'LinkedIn Hook' },
+  { value: 'ats_keyword', label: 'ATS Keyword Rule' },
+  { value: 'career_strategy', label: 'Career Strategy' },
+];
+
 export default function KnowledgeBasePage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [insights, setInsights] = useState([]);
   const [entries, setEntries] = useState([]);
 
-  // New / Edit KB entry form
+  const [tab, setTab] = useState('docs');
+  const [search, setSearch] = useState('');
+  const [catFilter, setCatFilter] = useState('all');
+  const [selectedId, setSelectedId] = useState(null);
+
+  // Add / Edit entry form ("upload" — no file-upload endpoint exists; entries are created via the KB API)
   const [showAdd, setShowAdd] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [newRole, setNewRole] = useState('');
@@ -65,6 +80,38 @@ export default function KnowledgeBasePage() {
     return () => window.removeEventListener('cgps:refresh', onRefresh);
   }, [loadData]);
 
+  const filteredEntries = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return entries.filter((e) => {
+      if (catFilter !== 'all' && (e.category || '') !== catFilter) return false;
+      if (!q) return true;
+      return [e.role, e.category, e.pattern, e.input, e.example, e.output, e.text]
+        .filter(Boolean)
+        .some((v) => String(v).toLowerCase().includes(q));
+    });
+  }, [entries, search, catFilter]);
+
+  const selected = entries.find((e) => (e._id || e.id) === selectedId) || null;
+
+  function startEdit(entry) {
+    const id = entry._id || entry.id;
+    setEditingId(id);
+    setNewRole(entry.role || '');
+    setNewCategory(entry.category || 'bullet_rewrite');
+    setNewPrompt(entry.pattern || entry.input || '');
+    setNewExample(entry.example || entry.output || entry.text || '');
+    setShowAdd(true);
+  }
+
+  function resetForm() {
+    setEditingId(null);
+    setNewRole('');
+    setNewCategory('bullet_rewrite');
+    setNewPrompt('');
+    setNewExample('');
+    setShowAdd(false);
+  }
+
   async function handleCreate(e) {
     e.preventDefault();
     setSaving(true);
@@ -82,11 +129,7 @@ export default function KnowledgeBasePage() {
       } else {
         await api.createKnowledgeEntry(payload);
       }
-      setEditingId(null);
-      setNewRole('');
-      setNewPrompt('');
-      setNewExample('');
-      setShowAdd(false);
+      resetForm();
       await loadData();
     } catch (err) {
       setError(err.message || 'Failed to save knowledge entry.');
@@ -112,6 +155,7 @@ export default function KnowledgeBasePage() {
   async function handleDelete(id) {
     try {
       await api.deleteKnowledgeEntry(id);
+      if (selectedId === id) setSelectedId(null);
       await loadData();
     } catch (err) {
       setError(err.message || 'Failed to delete entry.');
@@ -122,30 +166,61 @@ export default function KnowledgeBasePage() {
     <div className="space-y-5">
       <SectionHeader
         title="Self-Learning & Knowledge Base"
-        subtitle="Automated feedback insights and curated few-shot examples for Career GPS scoring & rewrites"
+        subtitle="Curated few-shot examples for Career GPS scoring & rewrites"
         actions={
           <Button
             size="sm"
             variant="primary"
-            onClick={() => setShowAdd((v) => !v)}
+            onClick={() => {
+              resetForm();
+              setShowAdd(true);
+            }}
           >
             <Plus className="h-3.5 w-3.5" />
-            Add Few-Shot Example
+            Add Entry
           </Button>
         }
       />
 
       <ErrorBanner error={error} onRetry={loadData} />
 
-      {/* Add Entry Form */}
+      {/* Tabs */}
+      <div className="flex gap-1.5" role="tablist" aria-label="Knowledge Base sections">
+        {[
+          { id: 'docs', label: 'Documents', icon: BookOpen, count: entries.length },
+          { id: 'insights', label: 'Insights', icon: Lightbulb, count: insights.length },
+        ].map((t) => {
+          const Icon = t.icon;
+          const active = tab === t.id;
+          return (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => setTab(t.id)}
+              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium ${
+                active ? 'bg-[#15803D] text-white' : 'bg-white text-slate-600 border border-[#E2E8F0] hover:bg-slate-50'
+              }`}
+            >
+              <Icon className="h-3.5 w-3.5" />
+              {t.label}
+              <span className="font-mono-num">{formatNumber(t.count)}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Add / Edit form */}
       {showAdd && (
         <Surface className="p-5">
+          <h2 className="mb-3 text-sm font-semibold text-[#0F172A]">
+            {editingId ? 'Edit Entry' : 'Add Entry'}
+          </h2>
           <form onSubmit={handleCreate} className="space-y-3">
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
-                <label className="mb-1 block text-xs font-medium text-slate-700">
-                  Target Role / Bucket
-                </label>
+                <label className="mb-1 block text-xs font-medium text-slate-700">Target Role / Bucket</label>
                 <input
                   type="text"
                   required
@@ -156,9 +231,7 @@ export default function KnowledgeBasePage() {
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs font-medium text-slate-700">
-                  Category
-                </label>
+                <label className="mb-1 block text-xs font-medium text-slate-700">Category</label>
                 <select
                   value={newCategory}
                   onChange={(e) => setNewCategory(e.target.value)}
@@ -172,9 +245,7 @@ export default function KnowledgeBasePage() {
               </div>
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-slate-700">
-                Input / Weak Pattern
-              </label>
+              <label className="mb-1 block text-xs font-medium text-slate-700">Input / Weak Pattern</label>
               <input
                 type="text"
                 required
@@ -185,9 +256,7 @@ export default function KnowledgeBasePage() {
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-slate-700">
-                Gold-Standard Output
-              </label>
+              <label className="mb-1 block text-xs font-medium text-slate-700">Gold-Standard Output</label>
               <textarea
                 rows={3}
                 required
@@ -198,12 +267,7 @@ export default function KnowledgeBasePage() {
               />
             </div>
             <div className="flex justify-end gap-2">
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                onClick={() => setShowAdd(false)}
-              >
+              <Button type="button" variant="secondary" size="sm" onClick={resetForm}>
                 Cancel
               </Button>
               <Button type="submit" size="sm" disabled={saving}>
@@ -214,152 +278,176 @@ export default function KnowledgeBasePage() {
         </Surface>
       )}
 
-      {/* Self-Learning Insights Feed */}
-      <Surface className="p-5">
-        <div className="mb-3 flex items-center gap-2">
-          <Lightbulb className="h-4 w-4 text-[#F59E0B]" />
-          <h2 className="text-sm font-semibold text-[#0F172A]">
-            Self-Learning Insights Feed
-          </h2>
-        </div>
-
-        {loading ? (
-          <Skeleton className="h-24 w-full" />
-        ) : insights.length === 0 ? (
-          <EmptyState
-            icon={Lightbulb}
-            title="No learning insights generated yet"
-            description="Insights from admin bullet overrides and candidate feedback will appear here."
-          />
-        ) : (
-          <div className="grid gap-3 md:grid-cols-2">
-            {insights.map((ins, i) => (
-              <div
-                key={ins._id || i}
-                className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-3.5"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <Badge tone="emerald">{ins.role || ins.category || 'Insight'}</Badge>
-                  <span className="font-mono-num text-[11px] text-slate-400">
-                    {formatDate(ins.createdAt)}
-                  </span>
-                </div>
-                <p className="mt-2 text-xs leading-relaxed text-slate-700">
-                  {ins.summary || ins.insight || ins.text}
-                </p>
+      {tab === 'docs' && (
+        <div className="grid items-start gap-4 lg:grid-cols-[1fr_360px]">
+          {/* Document list */}
+          <Surface className="overflow-hidden">
+            <div className="flex flex-wrap items-center gap-2 border-b border-[#E2E8F0] px-4 py-3">
+              <div className="relative min-w-[160px] flex-1">
+                <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="text"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search role, pattern, output…"
+                  className="h-8 w-full rounded-lg border border-[#E2E8F0] pl-8 pr-3 text-xs focus:border-[#15803D] focus:outline-none"
+                />
               </div>
-            ))}
-          </div>
-        )}
-      </Surface>
+              <select
+                value={catFilter}
+                onChange={(e) => setCatFilter(e.target.value)}
+                className="h-8 rounded-lg border border-[#E2E8F0] bg-white px-2.5 text-xs focus:border-[#15803D] focus:outline-none"
+              >
+                {CATEGORIES.map((c) => (
+                  <option key={c.value} value={c.value}>{c.label}</option>
+                ))}
+              </select>
+              <Badge tone="neutral">
+                <span className="font-mono-num">{filteredEntries.length}</span> / {entries.length}
+              </Badge>
+            </div>
 
-      {/* Knowledge Base CRUD Table */}
-      <Surface className="overflow-hidden">
-        <div className="flex items-center justify-between border-b border-[#E2E8F0] px-5 py-3.5">
-          <h2 className="text-sm font-semibold text-[#0F172A]">
-            Few-Shot Knowledge Base
-          </h2>
-          <Badge tone="neutral">
-            <span className="font-mono-num">{entries.length}</span> entries
-          </Badge>
-        </div>
-
-        {loading ? (
-          <div className="space-y-2 p-5">
-            {Array.from({ length: 4 }).map((_, i) => (
-              <Skeleton key={i} className="h-10 w-full" />
-            ))}
-          </div>
-        ) : entries.length === 0 ? (
-          <EmptyState
-            icon={BookOpen}
-            title="Knowledge Base is empty"
-            description="Add few-shot examples or approve self-learning overrides to improve output quality."
-          />
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="border-b border-[#E2E8F0] bg-[#F8FAFC] text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                <tr>
-                  <th className="px-4 py-2.5">Role / Category</th>
-                  <th className="px-4 py-2.5">Pattern</th>
-                  <th className="px-4 py-2.5">Approved Output</th>
-                  <th className="px-4 py-2.5">Status</th>
-                  <th className="px-4 py-2.5 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#E2E8F0]">
-                {entries.map((e) => {
+            {loading ? (
+              <div className="space-y-2 p-5">
+                {Array.from({ length: 4 }).map((_, i) => (
+                  <Skeleton key={i} className="h-10 w-full" />
+                ))}
+              </div>
+            ) : filteredEntries.length === 0 ? (
+              <EmptyState
+                icon={BookOpen}
+                title={entries.length === 0 ? 'Knowledge Base is empty' : 'No entries match'}
+                description="Add few-shot examples or approve self-learning overrides to improve output quality."
+              />
+            ) : (
+              <div className="divide-y divide-[#E2E8F0]">
+                {filteredEntries.map((e) => {
                   const id = e._id || e.id;
                   const active = Boolean(e.approved ?? e.isActive ?? true);
+                  const isSelected = selectedId === id;
                   return (
-                    <tr key={id} className="hover:bg-slate-50/70">
-                      <td className="px-4 py-2.5">
-                        <div className="font-medium text-[#0F172A]">
-                          {e.role || 'General'}
-                        </div>
-                        <div className="text-[11px] text-slate-500">
-                          {e.category || 'rule'}
-                        </div>
-                      </td>
-                      <td className="max-w-xs px-4 py-2.5 text-slate-600">
-                        <div className="line-clamp-2">{e.pattern || e.input || '—'}</div>
-                      </td>
-                      <td className="max-w-md px-4 py-2.5 text-slate-800">
-                        <div className="line-clamp-2">{e.example || e.output || e.text || '—'}</div>
-                      </td>
-                      <td className="px-4 py-2.5">
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => setSelectedId(id)}
+                      className={`block w-full cursor-pointer px-4 py-3 text-left hover:bg-slate-50/70 ${
+                        isSelected ? 'bg-emerald-50/60' : ''
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-[#0F172A]">{e.role || 'General'}</span>
                         <Badge tone={active ? 'emerald' : 'neutral'}>
                           {active ? 'Approved' : 'Disabled'}
                         </Badge>
-                      </td>
-                      <td className="px-4 py-2.5 text-right">
-                        <div className="inline-flex items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setEditingId(id);
-                              setNewRole(e.role || '');
-                              setNewCategory(e.category || 'bullet_rewrite');
-                              setNewPrompt(e.pattern || e.input || '');
-                              setNewExample(e.example || e.output || e.text || '');
-                              setShowAdd(true);
-                            }}
-                            className="cursor-pointer rounded border border-[#E2E8F0] bg-white p-1 text-slate-600 hover:bg-slate-50"
-                            title="Edit"
-                          >
-                            <Edit3 className="h-3.5 w-3.5 text-[#15803D]" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleToggleApproved(e)}
-                            className="cursor-pointer rounded border border-[#E2E8F0] bg-white p-1 text-slate-600 hover:bg-slate-50"
-                            title={active ? 'Disable' : 'Approve'}
-                          >
-                            {active ? (
-                              <X className="h-3.5 w-3.5 text-amber-600" />
-                            ) : (
-                              <Check className="h-3.5 w-3.5 text-emerald-600" />
-                            )}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDelete(id)}
-                            className="cursor-pointer rounded border border-[#E2E8F0] bg-white p-1 text-rose-600 hover:bg-rose-50"
-                            title="Delete"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
+                      </div>
+                      <div className="mt-0.5 truncate text-xs text-slate-600">
+                        {e.pattern || e.input || '—'}
+                      </div>
+                      <div className="mt-0.5 text-[11px] text-[#64748B]">
+                        {e.category || 'rule'}
+                      </div>
+                    </button>
                   );
                 })}
-              </tbody>
-            </table>
+              </div>
+            )}
+          </Surface>
+
+          {/* Preview */}
+          <Surface className="overflow-hidden lg:sticky lg:top-4">
+            <div className="flex items-center gap-2 border-b border-[#E2E8F0] px-4 py-3">
+              <FileText className="h-4 w-4 text-[#15803D]" />
+              <h2 className="text-sm font-semibold text-[#0F172A]">Preview</h2>
+            </div>
+            {!selected ? (
+              <EmptyState
+                icon={FileText}
+                title="No document selected"
+                description="Select an entry from the list to preview it."
+              />
+            ) : (
+              <div className="space-y-3 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="text-sm font-semibold text-[#0F172A]">{selected.role || 'General'}</div>
+                    <div className="text-[11px] text-[#64748B]">
+                      {selected.category || 'rule'}
+                      {selected.createdAt ? ` · ${formatDate(selected.createdAt)}` : ''}
+                    </div>
+                  </div>
+                  <Badge tone={Boolean(selected.approved ?? selected.isActive ?? true) ? 'emerald' : 'neutral'}>
+                    {Boolean(selected.approved ?? selected.isActive ?? true) ? 'Approved' : 'Disabled'}
+                  </Badge>
+                </div>
+                <div>
+                  <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500">Pattern</div>
+                  <p className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-3 text-xs leading-relaxed text-slate-700">
+                    {selected.pattern || selected.input || '—'}
+                  </p>
+                </div>
+                <div>
+                  <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500">Approved Output</div>
+                  <p className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-3 text-xs leading-relaxed text-[#0F172A]">
+                    {selected.example || selected.output || selected.text || '—'}
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  <Button size="sm" variant="secondary" onClick={() => startEdit(selected)}>
+                    <Edit3 className="h-3.5 w-3.5 text-[#15803D]" />
+                    Edit
+                  </Button>
+                  <Button size="sm" variant="secondary" onClick={() => handleToggleApproved(selected)}>
+                    {Boolean(selected.approved ?? selected.isActive ?? true) ? (
+                      <><X className="h-3.5 w-3.5 text-amber-600" /> Disable</>
+                    ) : (
+                      <><Check className="h-3.5 w-3.5 text-emerald-600" /> Approve</>
+                    )}
+                  </Button>
+                  <Button size="sm" variant="secondary" onClick={() => handleDelete(selected._id || selected.id)}>
+                    <Trash2 className="h-3.5 w-3.5 text-rose-500" />
+                    Delete
+                  </Button>
+                </div>
+              </div>
+            )}
+          </Surface>
+        </div>
+      )}
+
+      {tab === 'insights' && (
+        <Surface className="p-5">
+          <div className="mb-3 flex items-center gap-2">
+            <Lightbulb className="h-4 w-4 text-[#F59E0B]" />
+            <h2 className="text-sm font-semibold text-[#0F172A]">Self-Learning Insights</h2>
+            <Badge tone="neutral">
+              <span className="font-mono-num">{insights.length}</span>
+            </Badge>
           </div>
-        )}
-      </Surface>
+          {loading ? (
+            <Skeleton className="h-24 w-full" />
+          ) : insights.length === 0 ? (
+            <EmptyState
+              icon={Lightbulb}
+              title="No learning insights generated yet"
+              description="Insights from admin bullet overrides and candidate feedback will appear here."
+            />
+          ) : (
+            <div className="grid gap-3 md:grid-cols-2">
+              {insights.map((ins, i) => (
+                <div key={ins._id || i} className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-3.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <Badge tone="emerald">{ins.role || ins.category || 'Insight'}</Badge>
+                    <span className="font-mono-num text-[11px] text-slate-400">{formatDate(ins.createdAt)}</span>
+                  </div>
+                  <p className="mt-2 line-clamp-3 text-xs leading-relaxed text-slate-700">
+                    {ins.summary || ins.insight || ins.text}
+                  </p>
+                </div>
+              ))}
+            </div>
+          )}
+        </Surface>
+      )}
     </div>
   );
 }
