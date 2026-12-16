@@ -6,28 +6,40 @@ export const PRESET_BACKENDS = [
   { label: 'Production (careergps.api.crafture.me)', url: 'https://careergps.api.crafture.me' },
 ];
 
+const isLocalHost =
+  typeof window !== 'undefined' &&
+  (window.location.hostname === 'localhost' ||
+    window.location.hostname === '127.0.0.1');
+
+const envApiUrl =
+  import.meta.env.VITE_API_BASE_URL &&
+  !import.meta.env.VITE_API_BASE_URL.includes('onrender.com')
+    ? import.meta.env.VITE_API_BASE_URL
+    : '';
+
 export const DEFAULT_API_BASE_URL =
-  import.meta.env.VITE_API_BASE_URL ||
-  (typeof window !== 'undefined' &&
-  window.location.hostname === 'careergps.admin.crafture.me'
-    ? 'https://careergps.api.crafture.me'
-    : 'http://localhost:5000');
+  envApiUrl ||
+  (isLocalHost ? 'http://localhost:5000' : 'https://careergps.api.crafture.me');
 
 export function getCandidateAppBaseUrl() {
+  const envAppUrl =
+    import.meta.env.VITE_CANDIDATE_APP_URL &&
+    !import.meta.env.VITE_CANDIDATE_APP_URL.includes('onrender.com')
+      ? import.meta.env.VITE_CANDIDATE_APP_URL
+      : '';
   return (
-    import.meta.env.VITE_CANDIDATE_APP_URL ||
-    (typeof window !== 'undefined' &&
-    window.location.hostname === 'careergps.admin.crafture.me'
-      ? 'https://careergps.crafture.me'
-      : 'http://localhost:5173')
+    envAppUrl ||
+    (isLocalHost ? 'http://localhost:5173' : 'https://careergps.crafture.me')
   ).replace(/\/+$/, '');
 }
 
 export function getApiBaseUrl() {
-  return (localStorage.getItem(BASE_URL_KEY) || DEFAULT_API_BASE_URL).replace(
-    /\/+$/,
-    ''
-  );
+  const saved = localStorage.getItem(BASE_URL_KEY);
+  if (saved && saved.includes('onrender.com')) {
+    localStorage.removeItem(BASE_URL_KEY);
+    return DEFAULT_API_BASE_URL.replace(/\/+$/, '');
+  }
+  return (saved || DEFAULT_API_BASE_URL).replace(/\/+$/, '');
 }
 
 export function setApiBaseUrl(url) {
