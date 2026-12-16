@@ -9,7 +9,7 @@ import {
   Check,
   ExternalLink,
 } from 'lucide-react';
-import { api } from '../../lib/api';
+import { api, getCandidateAppBaseUrl } from '../../lib/api';
 import { normalizeWhatsAppUrl } from '../../lib/format';
 import {
   loadMessageTemplates,
@@ -27,10 +27,7 @@ export default function DeliveryModal({ candidate, onClose, onDelivered }) {
   const score = candidate?.overallScore ?? candidate?.score ?? candidate?.atsScore ?? null;
 
   const candidateId = candidate?.userId || candidate?._id || candidate?.id || '';
-  const candidateAppBase = (
-    import.meta.env.VITE_CANDIDATE_APP_URL ||
-    'https://carrer-gps-asess.onrender.com'
-  ).replace(/\/+$/, '');
+  const candidateAppBase = getCandidateAppBaseUrl();
   const reportUrl =
     candidate?.reportUrl ||
     (candidateId ? `${candidateAppBase}/report/${candidateId}` : `${candidateAppBase}/report`);
@@ -47,6 +44,9 @@ export default function DeliveryModal({ candidate, onClose, onDelivered }) {
   const [sendWhatsApp, setSendWhatsApp] = useState(Boolean(phone));
   const [includeReport, setIncludeReport] = useState(true);
   const [attachDocx, setAttachDocx] = useState(true);
+  const [includePrepDoc, setIncludePrepDoc] = useState(
+    Boolean(candidate?.interviewPrepDoc && candidate.interviewPrepDoc.status !== 'not_generated')
+  );
 
   const activePreset =
     includeReport && attachDocx
@@ -57,29 +57,40 @@ export default function DeliveryModal({ candidate, onClose, onDelivered }) {
           ? 'resume'
           : 'custom';
 
-  function buildDefaultMessage(hasReport, hasResume) {
+  function buildDefaultMessage(hasReport, hasResume, hasPrepDoc = includePrepDoc) {
+    const prepSuffix = hasPrepDoc
+      ? '\n\nWe have also included your tailored Interview Defense & Prep Doc PDF to help you prepare for technical rounds.'
+      : '';
     if (hasReport && hasResume) {
-      return (
-        templates.unlocked_delivery?.body
-          ? interpolateTemplate(templates.unlocked_delivery.body, {
-              name,
-              role: targetRole,
-              score,
-              reportUrl,
-            })
-          : `Hi ${name}, your Crafture Career GPS Full Assessment Report and ATS-Optimized Resume (.docx) for ${targetRole}${score ? ` (Score: ${score}/100)` : ''} are now unlocked!\n\nView your full report: ${reportUrl}\n\nLet us know if you would like to schedule a 1:1 strategy walkthrough.`
-      );
+      const base = templates.unlocked_delivery?.body
+        ? interpolateTemplate(templates.unlocked_delivery.body, {
+            name,
+            role: targetRole,
+            score,
+            reportUrl,
+          })
+        : `Hi ${name}, your Crafture Career GPS Full Assessment Report and ATS-Optimized Resume (.docx) for ${targetRole}${score ? ` (Score: ${score}/100)` : ''} are now unlocked!\n\nView your full report: ${reportUrl}\n\nLet us know if you would like to schedule a 1:1 strategy walkthrough.`;
+      return `${base}${prepSuffix}`;
     }
     if (hasReport) {
-      return `Hi ${name}, your Crafture Career GPS Full Assessment Report for ${targetRole}${score ? ` (Score: ${score}/100)` : ''} is now unlocked!\n\nView your full report: ${reportUrl}\n\nLet us know if you would like to schedule a 1:1 strategy walkthrough.`;
+      return `Hi ${name}, your Crafture Career GPS Full Assessment Report for ${targetRole}${score ? ` (Score: ${score}/100)` : ''} is now unlocked!\n\nView your full report: ${reportUrl}${prepSuffix}\n\nLet us know if you would like to schedule a 1:1 strategy walkthrough.`;
     }
     if (hasResume) {
-      return `Hi ${name}, your ATS-optimized tailored resume (.docx) for ${targetRole}${score ? ` (Score: ${score}/100)` : ''} is ready and attached.\n\nLet us know if you would like to schedule a 1:1 strategy walkthrough.`;
+      return `Hi ${name}, your ATS-optimized tailored resume (.docx) for ${targetRole}${score ? ` (Score: ${score}/100)` : ''} is ready and attached.${prepSuffix}\n\nLet us know if you would like to schedule a 1:1 strategy walkthrough.`;
+    }
+    if (hasPrepDoc) {
+      return `Hi ${name}, your custom Interview Defense & Prep Doc (PDF) for ${targetRole} is ready and attached.\n\nLet us know if you would like to schedule a 1:1 strategy walkthrough.`;
     }
     return `Hi ${name}, here are your updated Career GPS documents for ${targetRole}.`;
   }
 
-  const [message, setMessage] = useState(() => buildDefaultMessage(true, true));
+  const [message, setMessage] = useState(() =>
+    buildDefaultMessage(
+      true,
+      true,
+      Boolean(candidate?.interviewPrepDoc && candidate.interviewPrepDoc.status !== 'not_generated')
+    )
+  );
   const [sending, setSending] = useState(false);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState('');
@@ -89,38 +100,31 @@ export default function DeliveryModal({ candidate, onClose, onDelivered }) {
     if (preset === 'both') {
       setIncludeReport(true);
       setAttachDocx(true);
-      setMessage(buildDefaultMessage(true, true));
+      setMessage(buildDefaultMessage(true, true, includePrepDoc));
     } else if (preset === 'report') {
       setIncludeReport(true);
       setAttachDocx(false);
-      setMessage(buildDefaultMessage(true, false));
+      setMessage(buildDefaultMessage(true, false, includePrepDoc));
     } else if (preset === 'resume') {
       setIncludeReport(false);
       setAttachDocx(true);
-      setMessage(buildDefaultMessage(false, true));
+      setMessage(buildDefaultMessage(false, true, includePrepDoc));
     }
   }
 
   function handleToggleReport(checked) {
     setIncludeReport(checked);
-    if (!checked && attachDocx) {
-      handlePreset('resume');
-    } else if (checked && !attachDocx) {
-      handlePreset('report');
-    } else if (checked && attachDocx) {
-      handlePreset('both');
-    }
+    setMessage(buildDefaultMessage(checked, attachDocx, includePrepDoc));
   }
 
   function handleToggleResume(checked) {
     setAttachDocx(checked);
-    if (!checked && includeReport) {
-      handlePreset('report');
-    } else if (checked && !includeReport) {
-      handlePreset('resume');
-    } else if (checked && includeReport) {
-      handlePreset('both');
-    }
+    setMessage(buildDefaultMessage(includeReport, checked, includePrepDoc));
+  }
+
+  function handleTogglePrepDoc(checked) {
+    setIncludePrepDoc(checked);
+    setMessage(buildDefaultMessage(includeReport, attachDocx, checked));
   }
 
   const waDirectUrl = normalizeWhatsAppUrl(phone, message);
@@ -134,8 +138,8 @@ export default function DeliveryModal({ candidate, onClose, onDelivered }) {
 
   async function handleSend(e) {
     e.preventDefault();
-    if (!includeReport && !attachDocx) {
-      setError('Select at least one attachment: Full Report or Updated Resume.');
+    if (!includeReport && !attachDocx && !includePrepDoc) {
+      setError('Select at least one attachment: Full Report, Updated Resume, or Prep Doc.');
       return;
     }
     if (!sendEmail && !sendWhatsApp) {
@@ -147,7 +151,7 @@ export default function DeliveryModal({ candidate, onClose, onDelivered }) {
     setSending(true);
     try {
       const leadId = candidate?._id || candidate?.id;
-      await api.deliverLead(leadId, {
+      await api.deliverFullReport(leadId, {
         channels: [
           ...(sendEmail ? ['email'] : []),
           ...(sendWhatsApp ? ['whatsapp'] : []),
@@ -156,6 +160,7 @@ export default function DeliveryModal({ candidate, onClose, onDelivered }) {
         attachDocx,
         includeResume: attachDocx,
         includeUpdatedDocx: attachDocx,
+        includePrepDoc,
         message,
         email,
         phone,
@@ -345,6 +350,29 @@ export default function DeliveryModal({ candidate, onClose, onDelivered }) {
                   </div>
                   <div className="truncate text-[11px] text-slate-500">
                     Generated Word document
+                  </div>
+                </div>
+              </label>
+
+              <label
+                className={`flex cursor-pointer items-center gap-2.5 rounded-lg border p-2.5 transition-colors sm:col-span-2 ${
+                  includePrepDoc
+                    ? 'border-emerald-200 bg-emerald-50/50 text-[#0F172A]'
+                    : 'border-[#E2E8F0] bg-white text-slate-500 hover:bg-slate-50'
+                }`}
+              >
+                <input
+                  type="checkbox"
+                  checked={includePrepDoc}
+                  onChange={(e) => handleTogglePrepDoc(e.target.checked)}
+                  className="accent-[#15803D]"
+                />
+                <div className="min-w-0 text-xs">
+                  <div className="font-medium text-[#0F172A]">
+                    Include Interview Prep Doc (.pdf)
+                  </div>
+                  <div className="truncate text-[11px] text-slate-500">
+                    Attach custom Interview Defense &amp; Prep Doc PDF
                   </div>
                 </div>
               </label>

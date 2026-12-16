@@ -3,11 +3,25 @@ const BASE_URL_KEY = 'cgps_api_base_url';
 
 export const PRESET_BACKENDS = [
   { label: 'Localhost (:5000)', url: 'http://localhost:5000' },
-  { label: 'Render Production', url: 'https://carrer-gps-asess.onrender.com' },
+  { label: 'Production (careergps.api.crafture.me)', url: 'https://careergps.api.crafture.me' },
 ];
 
 export const DEFAULT_API_BASE_URL =
-  import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000';
+  import.meta.env.VITE_API_BASE_URL ||
+  (typeof window !== 'undefined' &&
+  window.location.hostname === 'careergps.admin.crafture.me'
+    ? 'https://careergps.api.crafture.me'
+    : 'http://localhost:5000');
+
+export function getCandidateAppBaseUrl() {
+  return (
+    import.meta.env.VITE_CANDIDATE_APP_URL ||
+    (typeof window !== 'undefined' &&
+    window.location.hostname === 'careergps.admin.crafture.me'
+      ? 'https://careergps.crafture.me'
+      : 'http://localhost:5173')
+  ).replace(/\/+$/, '');
+}
 
 export function getApiBaseUrl() {
   return (localStorage.getItem(BASE_URL_KEY) || DEFAULT_API_BASE_URL).replace(
@@ -283,6 +297,41 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  deliverFullReport: (id, payload) =>
+    request(`/api/admin/leads/${id}/deliver`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  generateLeadPrepDoc: (leadId, force = false) =>
+    request(`/api/admin/leads/${leadId}/prep-doc/generate`, {
+      method: 'POST',
+      body: JSON.stringify({ force: Boolean(force) }),
+    }),
+  getLeadPrepDocPdfUrl: (leadId) =>
+    `${getApiBaseUrl()}/api/admin/leads/${leadId}/prep-doc/pdf`,
+  fetchLeadPrepDocPdfBlob: async (leadId) => {
+    const token = getAuthToken();
+    const res = await fetch(
+      `${getApiBaseUrl()}/api/admin/leads/${leadId}/prep-doc/pdf`,
+      {
+        headers: token
+          ? {
+              Authorization: `Bearer ${token}`,
+              'x-admin-token': token,
+            }
+          : {},
+      }
+    );
+    if (!res.ok) {
+      let msg = `Failed to fetch Prep Doc PDF (${res.status})`;
+      try {
+        const data = await res.json();
+        msg = data?.message || data?.error || msg;
+      } catch {}
+      throw new Error(msg);
+    }
+    return res.blob();
+  },
   downloadResumeDocx: async (
     userId,
     version = 'updated',

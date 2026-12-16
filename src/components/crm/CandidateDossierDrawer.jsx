@@ -19,8 +19,11 @@ import {
   User,
   Coins,
   ListChecks,
+  ShieldCheck,
+  Eye,
+  RefreshCw,
 } from 'lucide-react';
-import { api } from '../../lib/api';
+import { api, triggerBlobDownload, getCandidateAppBaseUrl } from '../../lib/api';
 import {
   formatDate,
   formatInr,
@@ -169,6 +172,8 @@ export default function CandidateDossierDrawer({ lead, onClose, onUpdated }) {
   const [unlocking, setUnlocking] = useState(false);
   const [downloading, setDownloading] = useState('');
   const [showDelivery, setShowDelivery] = useState(false);
+  const [generatingPrepDoc, setGeneratingPrepDoc] = useState(false);
+  const [prepPdfBusy, setPrepPdfBusy] = useState('');
 
   // Bullet override state
   const [editingBulletIdx, setEditingBulletIdx] = useState(null);
@@ -388,6 +393,52 @@ export default function CandidateDossierDrawer({ lead, onClose, onUpdated }) {
     }
   }
 
+  async function handleGeneratePrepDoc(force = false) {
+    setGeneratingPrepDoc(true);
+    setError('');
+    try {
+      await api.generateLeadPrepDoc(leadId, force);
+      toast.success(
+        force ? 'Interview Prep Doc regenerated!' : 'Interview Prep Doc generated!',
+        'Prep Doc Ready'
+      );
+      await loadDossier();
+      onUpdated?.();
+    } catch (err) {
+      const msg = err.message || 'Failed to generate Interview Prep Doc.';
+      setError(msg);
+      toast.error(msg, 'Prep Doc Error');
+    } finally {
+      setGeneratingPrepDoc(false);
+    }
+  }
+
+  async function handlePrepDocPdf(mode = 'preview') {
+    setPrepPdfBusy(mode);
+    setError('');
+    try {
+      const blob = await api.fetchLeadPrepDocPdfBlob(leadId);
+      if (mode === 'preview') {
+        const blobUrl = URL.createObjectURL(blob);
+        window.open(blobUrl, '_blank', 'noopener,noreferrer');
+        setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
+      } else {
+        const safeName =
+          String(merged?.name || merged?.fullName || 'Candidate')
+            .replace(/[^a-zA-Z0-9_-]+/g, '_')
+            .replace(/^_+|_+$/g, '') || 'Candidate';
+        triggerBlobDownload(blob, `Interview_Prep_Doc_${safeName}.pdf`);
+        toast.success('Interview Prep Doc PDF downloaded!', 'PDF Downloaded');
+      }
+    } catch (err) {
+      const msg = err.message || 'Failed to load Interview Prep Doc PDF.';
+      setError(msg);
+      toast.error(msg, 'PDF Error');
+    } finally {
+      setPrepPdfBusy('');
+    }
+  }
+
   async function handleSaveBullet(bullet, idx) {
     setSavingBullet(true);
     setError('');
@@ -410,9 +461,7 @@ export default function CandidateDossierDrawer({ lead, onClose, onUpdated }) {
     }
   }
 
-  const candidateAppBase = (
-    import.meta.env.VITE_CANDIDATE_APP_URL || 'http://localhost:5173'
-  ).replace(/\/+$/, '');
+  const candidateAppBase = getCandidateAppBaseUrl();
   const reportLink = `${candidateAppBase}/report?userId=${encodeURIComponent(userId)}`;
 
   return (
@@ -554,6 +603,11 @@ export default function CandidateDossierDrawer({ lead, onClose, onUpdated }) {
                     loadDossier={loadDossier}
                     onUpdated={onUpdated}
                     onDownloadInputsPdf={handleInputsPdfDownload}
+                    interviewPrepDoc={dossier?.interviewPrepDoc || merged?.interviewPrepDoc || null}
+                    generatingPrepDoc={generatingPrepDoc}
+                    prepPdfBusy={prepPdfBusy}
+                    onGeneratePrepDoc={handleGeneratePrepDoc}
+                    onPrepDocPdf={handlePrepDocPdf}
                     loading={loading}
                     toast={toast}
                   />
@@ -666,6 +720,11 @@ function ProfileTab({
   loadDossier,
   onUpdated,
   onDownloadInputsPdf,
+  interviewPrepDoc,
+  generatingPrepDoc,
+  prepPdfBusy,
+  onGeneratePrepDoc,
+  onPrepDocPdf,
   loading,
   toast,
 }) {
@@ -788,6 +847,105 @@ function ProfileTab({
           </div>
         </div>
       </div>
+
+      {/* Interview Prep Doc (PDF) */}
+      {(() => {
+        const isGenerated = Boolean(
+          interviewPrepDoc && interviewPrepDoc.status !== 'not_generated'
+        );
+        const highRisk = Number(
+          interviewPrepDoc?.highRiskCount ??
+            interviewPrepDoc?.highRisk ??
+            interviewPrepDoc?.summary?.highRisk ??
+            0
+        );
+        const mediumRisk = Number(
+          interviewPrepDoc?.mediumRiskCount ??
+            interviewPrepDoc?.mediumRisk ??
+            interviewPrepDoc?.summary?.mediumRisk ??
+            0
+        );
+        const prepHours = Number(
+          interviewPrepDoc?.totalPrepHours ??
+            interviewPrepDoc?.prepHours ??
+            interviewPrepDoc?.estimatedHours ??
+            interviewPrepDoc?.summary?.prepHours ??
+            0
+        );
+
+        return (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#E2E8F0] bg-[#F8FAF9] p-4">
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <ShieldCheck className="h-4 w-4 text-[#15803D]" />
+                <span className="text-xs font-semibold text-[#0F172A]">
+                  Interview Prep Doc (PDF)
+                </span>
+                {isGenerated && (
+                  <Badge tone="emerald">
+                    <span className="font-mono-num">
+                      {highRisk} High Risk · {mediumRisk} Medium · {prepHours} hrs prep
+                    </span>
+                  </Badge>
+                )}
+              </div>
+              <p className="text-[11px] text-slate-500">
+                {isGenerated
+                  ? 'Admin-only tailored interview defense & technical prep brief ready to preview or attach.'
+                  : 'Generate a tailored Interview Defense & Prep Doc PDF from this candidate’s resume and gaps.'}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {!isGenerated ? (
+                <Button
+                  variant="emerald"
+                  size="sm"
+                  disabled={generatingPrepDoc}
+                  onClick={() => onGeneratePrepDoc?.(false)}
+                >
+                  <ShieldCheck className="h-3.5 w-3.5" />
+                  {generatingPrepDoc ? 'Generating…' : 'Generate Prep Doc'}
+                </Button>
+              ) : (
+                <>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    disabled={prepPdfBusy === 'preview' || generatingPrepDoc}
+                    onClick={() => onPrepDocPdf?.('preview')}
+                  >
+                    <Eye className="h-3.5 w-3.5 text-[#15803D]" />
+                    {prepPdfBusy === 'preview' ? 'Opening…' : 'Preview PDF'}
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    disabled={prepPdfBusy === 'download' || generatingPrepDoc}
+                    onClick={() => onPrepDocPdf?.('download')}
+                  >
+                    <FileDown className="h-3.5 w-3.5 text-[#15803D]" />
+                    {prepPdfBusy === 'download' ? 'Downloading…' : 'Download PDF'}
+                  </Button>
+                  <button
+                    type="button"
+                    disabled={generatingPrepDoc}
+                    onClick={() => onGeneratePrepDoc?.(true)}
+                    title="Regenerate Prep Doc (force)"
+                    className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-[#E2E8F0] bg-white text-slate-500 hover:border-[#15803D] hover:text-[#15803D] disabled:opacity-50"
+                  >
+                    <RefreshCw
+                      className={`h-3.5 w-3.5 ${
+                        generatingPrepDoc ? 'animate-spin' : ''
+                      }`}
+                    />
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        );
+      })()}
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         {/* Profile & Work Auth */}
@@ -1899,10 +2057,7 @@ function CostTab({
                   <a
                     href={
                       run.reportUrl ||
-                      `${
-                        import.meta.env.VITE_CANDIDATE_APP_URL ||
-                        'http://localhost:5173'
-                      }/report?userId=${encodeURIComponent(run.userId || userId)}`
+                      `${getCandidateAppBaseUrl()}/report?userId=${encodeURIComponent(run.userId || userId)}`
                     }
                     target="_blank"
                     rel="noreferrer"
