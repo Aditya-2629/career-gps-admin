@@ -127,6 +127,18 @@ const COST_STAGES = [
   { key: 'linkedin', label: 'LinkedIn audit', keys: ['linkedin'] },
   { key: 'synthesis', label: 'Synthesis', keys: ['synthesis', 'unifiedSynthesis'] },
   { key: 'actionPlan', label: 'Action plan', keys: ['actionPlan'] },
+  {
+    key: 'marketScrape',
+    label: 'Market Scrape (One-time)',
+    keys: ['marketScrape', 'marketAnalysis', 'MARKET_JD_DYNAMIC_ANALYSIS', 'jdDynamicAnalysis'],
+    optional: true,
+  },
+  {
+    key: 'interviewPrepDoc',
+    label: 'Interview Prep Doc',
+    keys: ['interviewPrepDoc', 'prepDoc', 'INTERVIEW_PREP_DOC'],
+    optional: true,
+  },
   { key: 'apify', label: 'Apify scrape', keys: ['apify', 'scraper'] },
 ];
 
@@ -305,16 +317,33 @@ export default function CandidateDossierDrawer({ lead, onClose, onUpdated }) {
   ) || 0;
   const displayedTotal = isOrOnly ? orCost : totalUsd;
   const costStages = Array.isArray(costBreakdown)
-    ? costBreakdown.map((s, i) => ({
-        key: String(s?.stage || s?.name || `stage_${i + 1}`),
-        label: String(s?.stage || s?.name || `Stage ${i + 1}`),
-        ...asStageCost(s),
-      }))
+    ? costBreakdown.map((s, i) => {
+        const rawName = String(s?.stage || s?.purpose || s?.name || `stage_${i + 1}`);
+        const upper = rawName.toUpperCase();
+        const label =
+          upper === 'MARKET_JD_DYNAMIC_ANALYSIS'
+            ? 'Market Scrape (One-time)'
+            : upper === 'INTERVIEW_PREP_DOC'
+              ? 'Interview Prep Doc'
+              : rawName;
+        const key =
+          upper === 'MARKET_JD_DYNAMIC_ANALYSIS'
+            ? 'marketScrape'
+            : upper === 'INTERVIEW_PREP_DOC'
+              ? 'interviewPrepDoc'
+              : rawName;
+        return {
+          key,
+          label,
+          ...asStageCost(s),
+        };
+      })
     : COST_STAGES.map((def) => ({
         key: def.key,
         label: def.label,
+        optional: Boolean(def.optional),
         ...asStageCost(stageEntry(costBreakdown, def.keys)),
-      }));
+      })).filter((st) => !st.optional || st.present);
   const tokenUsage = dossier?.tokenUsage || dossier?.tokens || merged.tokenUsage || null;
   const totalTokens =
     Number(tokenUsage?.totalTokens ?? tokenUsage?.total ?? 0) ||
@@ -382,6 +411,29 @@ export default function CandidateDossierDrawer({ lead, onClose, onUpdated }) {
     } finally {
       setDownloading('');
     }
+  }
+
+  async function handleDownloadPrepDocDirect() {
+    const prepDoc = dossier?.interviewPrepDoc || merged?.interviewPrepDoc || null;
+    const isGenerated = Boolean(prepDoc && prepDoc.status !== 'not_generated');
+    if (!isGenerated) {
+      setGeneratingPrepDoc(true);
+      setError('');
+      try {
+        await api.generateLeadPrepDoc(leadId, false);
+        await loadDossier();
+        onUpdated?.();
+      } catch (err) {
+        const msg = err.message || 'Failed to generate Interview Prep Doc.';
+        setError(msg);
+        toast.error(msg, 'Prep Doc Error');
+        setGeneratingPrepDoc(false);
+        return;
+      } finally {
+        setGeneratingPrepDoc(false);
+      }
+    }
+    await handlePrepDocPdf('download');
   }
 
   async function handleInputsPdfDownload() {
@@ -603,6 +655,8 @@ export default function CandidateDossierDrawer({ lead, onClose, onUpdated }) {
                     loadDossier={loadDossier}
                     onUpdated={onUpdated}
                     onDownloadInputsPdf={handleInputsPdfDownload}
+                    onDownloadPrepDoc={handleDownloadPrepDocDirect}
+                    prepDocBusy={generatingPrepDoc || prepPdfBusy === 'download'}
                     interviewPrepDoc={dossier?.interviewPrepDoc || merged?.interviewPrepDoc || null}
                     generatingPrepDoc={generatingPrepDoc}
                     prepPdfBusy={prepPdfBusy}
@@ -628,6 +682,8 @@ export default function CandidateDossierDrawer({ lead, onClose, onUpdated }) {
                     downloading={downloading}
                     onDocxDownload={handleDocxDownload}
                     onDownloadInputsPdf={handleInputsPdfDownload}
+                    onDownloadPrepDoc={handleDownloadPrepDocDirect}
+                    prepDocBusy={generatingPrepDoc || prepPdfBusy === 'download'}
                     editingBulletIdx={editingBulletIdx}
                     setEditingBulletIdx={setEditingBulletIdx}
                     overrideText={overrideText}
@@ -1216,6 +1272,8 @@ function ReportTab({
   downloading,
   onDocxDownload,
   onDownloadInputsPdf,
+  onDownloadPrepDoc,
+  prepDocBusy,
   editingBulletIdx,
   setEditingBulletIdx,
   overrideText,
@@ -1276,6 +1334,15 @@ function ReportTab({
         <Button variant="secondary" size="sm" onClick={onDownloadInputsPdf}>
           <FileDown className="h-3.5 w-3.5 text-[#15803D]" />
           Inputs PDF
+        </Button>
+        <Button
+          variant="secondary"
+          size="sm"
+          disabled={prepDocBusy}
+          onClick={onDownloadPrepDoc}
+        >
+          <FileDown className="h-3.5 w-3.5 text-[#15803D]" />
+          {prepDocBusy ? 'Preparing…' : 'Download Prep Doc'}
         </Button>
         <a
           href={reportLink}

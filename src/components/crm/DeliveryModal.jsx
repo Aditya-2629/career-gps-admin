@@ -42,6 +42,7 @@ export default function DeliveryModal({ candidate, onClose, onDelivered }) {
 
   const [sendEmail, setSendEmail] = useState(Boolean(email));
   const [sendWhatsApp, setSendWhatsApp] = useState(Boolean(phone));
+  const [deliveryMode, setDeliveryMode] = useState('full');
   const [includeReport, setIncludeReport] = useState(true);
   const [attachDocx, setAttachDocx] = useState(true);
   const [includePrepDoc, setIncludePrepDoc] = useState(
@@ -49,15 +50,20 @@ export default function DeliveryModal({ candidate, onClose, onDelivered }) {
   );
 
   const activePreset =
-    includeReport && attachDocx
-      ? 'both'
-      : includeReport
-        ? 'report'
-        : attachDocx
-          ? 'resume'
-          : 'custom';
+    deliveryMode === 'prep_doc_only'
+      ? 'prep_doc_only'
+      : includeReport && attachDocx
+        ? 'both'
+        : includeReport
+          ? 'report'
+          : attachDocx
+            ? 'resume'
+            : 'custom';
 
-  function buildDefaultMessage(hasReport, hasResume, hasPrepDoc = includePrepDoc) {
+  function buildDefaultMessage(hasReport, hasResume, hasPrepDoc = includePrepDoc, mode = deliveryMode) {
+    if (mode === 'prep_doc_only' || (!hasReport && !hasResume && hasPrepDoc)) {
+      return `Hi ${name}, your custom Interview Defense & Prep Doc (PDF) for ${targetRole} is ready and attached!\n\nIt covers high-risk resume defense questions, technical deep-dives, and targeted prep strategies.\n\nLet us know if you would like to schedule a 1:1 strategy walkthrough.`;
+    }
     const prepSuffix = hasPrepDoc
       ? '\n\nWe have also included your tailored Interview Defense & Prep Doc PDF to help you prepare for technical rounds.'
       : '';
@@ -78,9 +84,6 @@ export default function DeliveryModal({ candidate, onClose, onDelivered }) {
     if (hasResume) {
       return `Hi ${name}, your ATS-optimized tailored resume (.docx) for ${targetRole}${score ? ` (Score: ${score}/100)` : ''} is ready and attached.${prepSuffix}\n\nLet us know if you would like to schedule a 1:1 strategy walkthrough.`;
     }
-    if (hasPrepDoc) {
-      return `Hi ${name}, your custom Interview Defense & Prep Doc (PDF) for ${targetRole} is ready and attached.\n\nLet us know if you would like to schedule a 1:1 strategy walkthrough.`;
-    }
     return `Hi ${name}, here are your updated Career GPS documents for ${targetRole}.`;
   }
 
@@ -88,7 +91,8 @@ export default function DeliveryModal({ candidate, onClose, onDelivered }) {
     buildDefaultMessage(
       true,
       true,
-      Boolean(candidate?.interviewPrepDoc && candidate.interviewPrepDoc.status !== 'not_generated')
+      Boolean(candidate?.interviewPrepDoc && candidate.interviewPrepDoc.status !== 'not_generated'),
+      'full'
     )
   );
   const [sending, setSending] = useState(false);
@@ -96,35 +100,56 @@ export default function DeliveryModal({ candidate, onClose, onDelivered }) {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
+  function handleDeliveryModeChange(mode) {
+    setDeliveryMode(mode);
+    if (mode === 'prep_doc_only') {
+      setIncludeReport(false);
+      setAttachDocx(false);
+      setIncludePrepDoc(true);
+      setMessage(buildDefaultMessage(false, false, true, 'prep_doc_only'));
+    } else {
+      const hasPrep = Boolean(
+        candidate?.interviewPrepDoc && candidate.interviewPrepDoc.status !== 'not_generated'
+      );
+      setIncludeReport(true);
+      setAttachDocx(true);
+      setIncludePrepDoc(hasPrep);
+      setMessage(buildDefaultMessage(true, true, hasPrep, 'full'));
+    }
+  }
+
   function handlePreset(preset) {
+    setDeliveryMode('full');
     if (preset === 'both') {
       setIncludeReport(true);
       setAttachDocx(true);
-      setMessage(buildDefaultMessage(true, true, includePrepDoc));
+      setMessage(buildDefaultMessage(true, true, includePrepDoc, 'full'));
     } else if (preset === 'report') {
       setIncludeReport(true);
       setAttachDocx(false);
-      setMessage(buildDefaultMessage(true, false, includePrepDoc));
+      setMessage(buildDefaultMessage(true, false, includePrepDoc, 'full'));
     } else if (preset === 'resume') {
       setIncludeReport(false);
       setAttachDocx(true);
-      setMessage(buildDefaultMessage(false, true, includePrepDoc));
+      setMessage(buildDefaultMessage(false, true, includePrepDoc, 'full'));
     }
   }
 
   function handleToggleReport(checked) {
+    setDeliveryMode('full');
     setIncludeReport(checked);
-    setMessage(buildDefaultMessage(checked, attachDocx, includePrepDoc));
+    setMessage(buildDefaultMessage(checked, attachDocx, includePrepDoc, 'full'));
   }
 
   function handleToggleResume(checked) {
+    setDeliveryMode('full');
     setAttachDocx(checked);
-    setMessage(buildDefaultMessage(includeReport, checked, includePrepDoc));
+    setMessage(buildDefaultMessage(includeReport, checked, includePrepDoc, 'full'));
   }
 
   function handleTogglePrepDoc(checked) {
     setIncludePrepDoc(checked);
-    setMessage(buildDefaultMessage(includeReport, attachDocx, checked));
+    setMessage(buildDefaultMessage(includeReport, attachDocx, checked, deliveryMode));
   }
 
   const waDirectUrl = normalizeWhatsAppUrl(phone, message);
@@ -151,20 +176,22 @@ export default function DeliveryModal({ candidate, onClose, onDelivered }) {
     setSending(true);
     try {
       const leadId = candidate?._id || candidate?.id;
+      const isPrepOnly = deliveryMode === 'prep_doc_only';
       await api.deliverFullReport(leadId, {
         channels: [
           ...(sendEmail ? ['email'] : []),
           ...(sendWhatsApp ? ['whatsapp'] : []),
         ],
-        includeReport,
-        attachDocx,
-        includeResume: attachDocx,
-        includeUpdatedDocx: attachDocx,
-        includePrepDoc,
+        includeReport: isPrepOnly ? false : includeReport,
+        attachDocx: isPrepOnly ? false : attachDocx,
+        includeResume: isPrepOnly ? false : attachDocx,
+        includeUpdatedDocx: isPrepOnly ? false : attachDocx,
+        includePrepDoc: isPrepOnly ? true : includePrepDoc,
+        prepDocOnly: isPrepOnly,
         message,
         email,
         phone,
-        reportUrl: includeReport ? reportUrl : '',
+        reportUrl: !isPrepOnly && includeReport ? reportUrl : '',
       });
       setSuccess('Delivery triggered via backend.');
       toast.success(`Full report & assets dispatched for ${name}!`, 'Delivery Dispatched');
@@ -227,6 +254,37 @@ export default function DeliveryModal({ candidate, onClose, onDelivered }) {
             </div>
           )}
 
+          {/* Delivery Mode Segmented Toggle */}
+          <div className="space-y-1.5">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              Delivery Mode
+            </span>
+            <div className="grid grid-cols-2 gap-1.5 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-1">
+              <button
+                type="button"
+                onClick={() => handleDeliveryModeChange('full')}
+                className={`cursor-pointer rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                  deliveryMode === 'full'
+                    ? 'bg-[#15803D] font-semibold text-white shadow-xs'
+                    : 'text-slate-600 hover:bg-white hover:text-[#0F172A]'
+                }`}
+              >
+                Full Package (Report + Resume)
+              </button>
+              <button
+                type="button"
+                onClick={() => handleDeliveryModeChange('prep_doc_only')}
+                className={`cursor-pointer rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                  deliveryMode === 'prep_doc_only'
+                    ? 'bg-[#15803D] font-semibold text-white shadow-xs'
+                    : 'text-slate-600 hover:bg-white hover:text-[#0F172A]'
+                }`}
+              >
+                Prep Doc Only
+              </button>
+            </div>
+          </div>
+
           {/* Channels */}
           <div className="grid grid-cols-2 gap-2.5">
             <label className="flex cursor-pointer items-center gap-2.5 rounded-lg border border-[#E2E8F0] p-3 hover:bg-slate-50">
@@ -270,113 +328,118 @@ export default function DeliveryModal({ candidate, onClose, onDelivered }) {
               <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                 Delivery Content
               </span>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => handlePreset('both')}
-                  className={`cursor-pointer rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors ${
-                    activePreset === 'both'
-                      ? 'bg-[#15803D] font-semibold text-white shadow-xs'
-                      : 'border border-[#E2E8F0] bg-white text-slate-600 hover:bg-slate-50'
+              {deliveryMode === 'full' && (
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => handlePreset('both')}
+                    className={`cursor-pointer rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                      activePreset === 'both'
+                        ? 'bg-[#15803D] font-semibold text-white shadow-xs'
+                        : 'border border-[#E2E8F0] bg-white text-slate-600 hover:bg-slate-50'
+                    }`}
+                  >
+                    Both
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handlePreset('report')}
+                    className={`cursor-pointer rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                      activePreset === 'report'
+                        ? 'bg-[#15803D] font-semibold text-white shadow-xs'
+                        : 'border border-[#E2E8F0] bg-white text-slate-600 hover:bg-slate-50'
+                    }`}
+                  >
+                    Report Only
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handlePreset('resume')}
+                    className={`cursor-pointer rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                      activePreset === 'resume'
+                        ? 'bg-[#15803D] font-semibold text-white shadow-xs'
+                        : 'border border-[#E2E8F0] bg-white text-slate-600 hover:bg-slate-50'
+                    }`}
+                  >
+                    Resume Only
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {deliveryMode === 'full' && (
+              <div className="grid gap-2 sm:grid-cols-2">
+                <label
+                  className={`flex cursor-pointer items-center gap-2.5 rounded-lg border p-2.5 transition-colors ${
+                    includeReport
+                      ? 'border-emerald-200 bg-emerald-50/50 text-[#0F172A]'
+                      : 'border-[#E2E8F0] bg-white text-slate-500 hover:bg-slate-50'
                   }`}
                 >
-                  Both
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handlePreset('report')}
-                  className={`cursor-pointer rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors ${
-                    activePreset === 'report'
-                      ? 'bg-[#15803D] font-semibold text-white shadow-xs'
-                      : 'border border-[#E2E8F0] bg-white text-slate-600 hover:bg-slate-50'
+                  <input
+                    type="checkbox"
+                    checked={includeReport}
+                    onChange={(e) => handleToggleReport(e.target.checked)}
+                    className="accent-[#15803D]"
+                  />
+                  <div className="min-w-0 text-xs">
+                    <div className="font-medium text-[#0F172A]">
+                      Include Full Report (Link + PDF)
+                    </div>
+                    <div className="truncate text-[11px] text-slate-500">
+                      Live candidate report link
+                    </div>
+                  </div>
+                </label>
+
+                <label
+                  className={`flex cursor-pointer items-center gap-2.5 rounded-lg border p-2.5 transition-colors ${
+                    attachDocx
+                      ? 'border-emerald-200 bg-emerald-50/50 text-[#0F172A]'
+                      : 'border-[#E2E8F0] bg-white text-slate-500 hover:bg-slate-50'
                   }`}
                 >
-                  Report Only
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handlePreset('resume')}
-                  className={`cursor-pointer rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors ${
-                    activePreset === 'resume'
-                      ? 'bg-[#15803D] font-semibold text-white shadow-xs'
-                      : 'border border-[#E2E8F0] bg-white text-slate-600 hover:bg-slate-50'
-                  }`}
-                >
-                  Resume Only
-                </button>
+                  <input
+                    type="checkbox"
+                    checked={attachDocx}
+                    onChange={(e) => handleToggleResume(e.target.checked)}
+                    className="accent-[#15803D]"
+                  />
+                  <div className="min-w-0 text-xs">
+                    <div className="font-medium text-[#0F172A]">
+                      Attach Updated ATS Resume (.docx)
+                    </div>
+                    <div className="truncate text-[11px] text-slate-500">
+                      Generated Word document
+                    </div>
+                  </div>
+                </label>
               </div>
-            </div>
+            )}
 
-            <div className="grid gap-2 sm:grid-cols-2">
-              <label
-                className={`flex cursor-pointer items-center gap-2.5 rounded-lg border p-2.5 transition-colors ${
-                  includeReport
-                    ? 'border-emerald-200 bg-emerald-50/50 text-[#0F172A]'
-                    : 'border-[#E2E8F0] bg-white text-slate-500 hover:bg-slate-50'
-                }`}
-              >
-                <input
-                  type="checkbox"
-                  checked={includeReport}
-                  onChange={(e) => handleToggleReport(e.target.checked)}
-                  className="accent-[#15803D]"
-                />
-                <div className="min-w-0 text-xs">
-                  <div className="font-medium text-[#0F172A]">
-                    Include Full Report (Link + PDF)
-                  </div>
-                  <div className="truncate text-[11px] text-slate-500">
-                    Live candidate report link
-                  </div>
+            <label
+              className={`flex cursor-pointer items-center gap-2.5 rounded-lg border p-2.5 transition-colors ${
+                includePrepDoc
+                  ? 'border-emerald-200 bg-emerald-50/50 text-[#0F172A]'
+                  : 'border-[#E2E8F0] bg-white text-slate-500 hover:bg-slate-50'
+              }`}
+            >
+              <input
+                type="checkbox"
+                checked={includePrepDoc}
+                disabled={deliveryMode === 'prep_doc_only'}
+                onChange={(e) => handleTogglePrepDoc(e.target.checked)}
+                className="accent-[#15803D]"
+              />
+              <div className="min-w-0 text-xs">
+                <div className="font-medium text-[#0F172A]">
+                  Include Interview Prep Doc (.pdf)
                 </div>
-              </label>
-
-              <label
-                className={`flex cursor-pointer items-center gap-2.5 rounded-lg border p-2.5 transition-colors ${
-                  attachDocx
-                    ? 'border-emerald-200 bg-emerald-50/50 text-[#0F172A]'
-                    : 'border-[#E2E8F0] bg-white text-slate-500 hover:bg-slate-50'
-                }`}
-              >
-                <input
-                  type="checkbox"
-                  checked={attachDocx}
-                  onChange={(e) => handleToggleResume(e.target.checked)}
-                  className="accent-[#15803D]"
-                />
-                <div className="min-w-0 text-xs">
-                  <div className="font-medium text-[#0F172A]">
-                    Attach Updated ATS Resume (.docx)
-                  </div>
-                  <div className="truncate text-[11px] text-slate-500">
-                    Generated Word document
-                  </div>
+                <div className="truncate text-[11px] text-slate-500">
+                  Attach custom Interview Defense &amp; Prep Doc PDF
                 </div>
-              </label>
-
-              <label
-                className={`flex cursor-pointer items-center gap-2.5 rounded-lg border p-2.5 transition-colors sm:col-span-2 ${
-                  includePrepDoc
-                    ? 'border-emerald-200 bg-emerald-50/50 text-[#0F172A]'
-                    : 'border-[#E2E8F0] bg-white text-slate-500 hover:bg-slate-50'
-                }`}
-              >
-                <input
-                  type="checkbox"
-                  checked={includePrepDoc}
-                  onChange={(e) => handleTogglePrepDoc(e.target.checked)}
-                  className="accent-[#15803D]"
-                />
-                <div className="min-w-0 text-xs">
-                  <div className="font-medium text-[#0F172A]">
-                    Include Interview Prep Doc (.pdf)
-                  </div>
-                  <div className="truncate text-[11px] text-slate-500">
-                    Attach custom Interview Defense &amp; Prep Doc PDF
-                  </div>
-                </div>
-              </label>
-            </div>
+              </div>
+            </label>
           </div>
 
           {/* Message Template */}

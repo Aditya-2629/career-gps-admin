@@ -34,7 +34,7 @@ function CustomTooltip({ active, payload, label }) {
             </span>
             <span className="font-mono-num font-semibold">
               {entry.dataKey === 'costUsd'
-                ? `${formatUsd(entry.value, 3)} (${formatInr(entry.value, 0)})`
+                ? `${formatUsd(entry.value, 4)} (${formatInr(entry.value, 2)})`
                 : formatNumber(entry.value)}
             </span>
           </div>
@@ -63,7 +63,9 @@ export default function CostTrendChart({
     date: d.date || d.day || d._id || '',
     visits: Number(d.visits ?? d.totalVisits ?? d.sessions ?? 0),
     completed: Number(d.completed ?? d.completedAssessments ?? d.reports ?? 0),
-    costUsd: Number(d.costUsd ?? d.llmCostUsd ?? d.spendUsd ?? 0),
+    costUsd: Number(
+      d.costUsd ?? d.llmCostUsd ?? d.spendUsd ?? d.dailyCostUsd ?? d.openrouterCostUsd ?? 0
+    ),
   }));
 
   return (

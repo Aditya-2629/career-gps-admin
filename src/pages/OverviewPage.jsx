@@ -248,9 +248,17 @@ export default function OverviewPage() {
 
   const chartSeries = slicedHistory.map((d) => ({
     date: d.date,
-    visits: Number(d.totalVisitors ?? 0),
-    completed: Number(d.completedReports ?? 0),
-    costUsd: Number(spendByDate.get(d.date) ?? 0),
+    visits: Number(d.totalVisitors ?? d.visits ?? 0),
+    completed: Number(d.completedReports ?? d.completed ?? 0),
+    costUsd: Number(
+      d.costUsd ??
+        d.llmCostUsd ??
+        d.spendUsd ??
+        d.dailyCostUsd ??
+        d.openrouterCostUsd ??
+        spendByDate.get(d.date) ??
+        0
+    ),
   }));
 
   const posthogConfigured = Boolean(posthog?.configured);
@@ -378,26 +386,103 @@ export default function OverviewPage() {
     llmQuotas?.costByModel ||
     llmQuotas?.byProvider ||
     [];
+
+  const formatModelProviderName = (m, fallbackName) => {
+    const model = m?.model || m?.name || fallbackName || m?._id || 'Unknown';
+    const provider = m?.provider || m?.vendor || '';
+    if (provider && !String(model).toLowerCase().includes(`(${String(provider).toLowerCase()})`)) {
+      return `${model} (${provider})`;
+    }
+    return String(model);
+  };
+
   const modelSpend = Array.isArray(rawModelSource)
     ? rawModelSource.map((m) => ({
-        name: m.model || m.provider || m.name || m._id || 'Unknown',
+        name: formatModelProviderName(m),
         value: Number(m.usd ?? m.costUsd ?? m.spendUsd ?? m.totalCost ?? 0),
+        category: m.category || m.purpose || '',
       }))
     : Object.entries(rawModelSource || {}).map(([name, val]) => ({
-        name,
+        name:
+          typeof val === 'object' && val !== null
+            ? formatModelProviderName(val, name)
+            : name,
         value: Number(
           typeof val === 'object'
             ? val?.usd ?? val?.costUsd ?? val?.spendUsd ?? 0
             : val ?? 0
         ),
+        category: typeof val === 'object' ? val?.category || val?.purpose || '' : '',
       }));
 
-  const bottleneckSplit = leadStats?.stages
-    ? Object.entries(leadStats.stages).map(([name, val]) => ({
+  const isMarketScrapeEntry = (item) => {
+    const txt = `${item?.name || ''} ${item?.category || ''}`.toLowerCase();
+    return (
+      txt.includes('market_jd') ||
+      txt.includes('market scrape') ||
+      txt.includes('market_analysis') ||
+      txt.includes('jd_dynamic') ||
+      txt.includes('apify')
+    );
+  };
+
+  const rawByPurpose = Array.isArray(llmQuotas?.byPurpose) ? llmQuotas.byPurpose : [];
+  const marketScrapeCostUsd = Number(
+    llmQuotas?.summary?.marketScrapeCostUsd ??
+      overview?.marketScrapeCostUsd ??
+      stats?.marketScrapeCostUsd ??
+      (rawByPurpose
+        .filter((p) =>
+          String(p.purpose || p.name || '').toLowerCase().includes('market')
+        )
+        .reduce((s, p) => s + Number(p.usd ?? p.costUsd ?? 0), 0) ||
+        modelSpend
+          .filter(isMarketScrapeEntry)
+          .reduce((s, m) => s + Number(m.value || 0), 0))
+  );
+
+  const candidateCostTotalUsd = Math.max(
+    0,
+    Number(
+      llmQuotas?.summary?.candidateReportCostUsd ??
+        overview?.candidateReportCostUsd ??
+        (quotaTotalUsd > 0 ? quotaTotalUsd - marketScrapeCostUsd : 0)
+    )
+  );
+
+  const candidateModelSpend = modelSpend.filter((m) => !isMarketScrapeEntry(m));
+  const marketModelSpend = modelSpend.filter((m) => isMarketScrapeEntry(m));
+
+  const rawPhaseCounts =
+    overview?.phaseCounts ||
+    leadStats?.phases ||
+    leadStats?.bottleneckPhases ||
+    overview?.bottleneckPhases ||
+    null;
+
+  const hasPhaseData =
+    rawPhaseCounts &&
+    typeof rawPhaseCounts === 'object' &&
+    Object.values(rawPhaseCounts).some((v) => Number(v) > 0);
+
+  const bottleneckSplit = hasPhaseData
+    ? Object.entries(rawPhaseCounts).map(([name, val]) => ({
         name: name.charAt(0).toUpperCase() + name.slice(1),
         value: Number(val ?? 0),
       }))
-    : [];
+    : leadStats?.stages
+      ? Object.entries(leadStats.stages).map(([name, val]) => ({
+          name: name.charAt(0).toUpperCase() + name.slice(1),
+          value: Number(val ?? 0),
+        }))
+      : [];
+
+  const bottleneckTitle = hasPhaseData
+    ? 'Candidate Bottleneck Phase'
+    : 'CRM Pipeline Status';
+  const bottleneckSubtitle = hasPhaseData
+    ? 'Phase 1–4 drop-off & friction distribution'
+    : 'Lead distribution across CRM stages';
 
   const ghostLeads = (overview?.abandonedLeads || []).map((s) => ({
     _id: s.sessionId,
@@ -505,47 +590,16 @@ export default function OverviewPage() {
         </button>
       </div>
 
-      {/* Top KPI Strip */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+      {/* Top Priority KPI Strip */}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
         <KpiItem
           loading={loading}
-          label="Active Now"
-          tooltip="Active in the last 5 min."
-          numericValue={activeNow}
-          value={formatNumber(activeNow)}
-          subtext="Last 5 min"
-          icon={Activity}
-          toneClass="text-[#10B981]"
-          pulse={activeNow > 0}
-        />
-        <KpiItem
-          loading={loading}
-          label="Visits Today"
-          numericValue={visitsToday}
-          value={formatNumber(visitsToday)}
-          subtext={posthogConfigured ? 'PostHog' : 'Daily summary'}
-          icon={Users}
-          toneClass="text-[#15803D]"
-        />
-        <KpiItem
-          loading={loading}
-          label="Completed Reports"
-          numericValue={completedCount}
-          value={formatNumber(completedCount)}
-          subtext={`Of ${formatNumber(totalLeads)} total users`}
-          icon={FileCheck2}
-          toneClass="text-[#0EA5E9]"
-        />
-        <KpiItem
-          loading={loading}
-          label="Drop-off Rate"
-          tooltip="Visitors today who left before completing a report."
-          numericValue={dropOffRate}
-          suffix="%"
-          decimals={1}
-          value={formatPct(dropOffRate)}
-          subtext="Left before report"
-          icon={TrendingDown}
+          label="Ghost Leads"
+          tooltip="Visitors who dropped off before completing their report."
+          numericValue={ghostLeads.length}
+          value={formatNumber(ghostLeads.length)}
+          subtext={`${formatNumber(ghostWithContact)} with contact`}
+          icon={UserX}
           toneClass="text-[#F43F5E]"
         />
         <KpiItem
@@ -553,24 +607,43 @@ export default function OverviewPage() {
           label="Calls Scheduled"
           numericValue={callsBooked}
           value={formatNumber(callsBooked)}
-          subtext="Scheduled"
+          subtext={`${formatNumber(callsBookedUnlockPending)} pending unlock`}
           icon={PhoneCall}
           toneClass="text-[#10B981]"
         />
         <KpiItem
           loading={loading}
-          label={isOrOnly ? "Today's LLM Spend (OR)" : "Today's Total Spend"}
-          numericValue={todaySpendUsd}
+          label="Follow-Ups Due"
+          numericValue={followUpsDueToday}
+          value={formatNumber(followUpsDueToday)}
+          subtext="Due today in CRM"
+          icon={CalendarClock}
+          toneClass="text-[#F59E0B]"
+        />
+        <KpiItem
+          loading={loading}
+          label="Completed Reports"
+          numericValue={completedCount}
+          value={formatNumber(completedCount)}
+          subtext={`Of ${formatNumber(totalLeads)} total leads`}
+          icon={FileCheck2}
+          toneClass="text-[#0EA5E9]"
+        />
+        <KpiItem
+          loading={loading}
+          label="True Avg Cost / Candidate"
+          tooltip="Per-candidate AI cost excluding one-time Market JD scrape cost."
+          numericValue={effectiveUnitCost}
           prefix="$"
           decimals={3}
-          value={formatUsd(todaySpendUsd, 3)}
+          value={formatUsd(effectiveUnitCost, 3)}
           subtext={
-            isOrOnly
-              ? `${isRealAvg ? 'DB Avg/Lead' : 'Est/Lead'}: ${formatUsd(effectiveUnitCost, 3)} (${formatInr(effectiveUnitCost, 2)})`
-              : `${isRealAvg ? 'DB Total/Lead' : 'Complete Est/Lead'}: ${formatUsd(effectiveUnitCost, 3)} (${formatInr(effectiveUnitCost, 2)})`
+            marketScrapeCostUsd > 0
+              ? `${formatInr(effectiveUnitCost, 2)}/lead · Scrape: ${formatUsd(marketScrapeCostUsd, 3)}`
+              : `${formatInr(effectiveUnitCost, 2)}/lead · Today: ${formatUsd(todaySpendUsd, 3)}`
           }
           icon={Coins}
-          toneClass="text-[#F59E0B]"
+          toneClass="text-[#15803D]"
         />
       </div>
 
@@ -702,7 +775,13 @@ export default function OverviewPage() {
         <ModelBreakdownDonut
           loading={loading}
           modelSpend={modelSpend}
+          candidateModelSpend={candidateModelSpend}
+          marketModelSpend={marketModelSpend}
+          candidateCostTotalUsd={candidateCostTotalUsd}
+          marketCostTotalUsd={marketScrapeCostUsd}
           bottleneckSplit={bottleneckSplit}
+          bottleneckTitle={bottleneckTitle}
+          bottleneckSubtitle={bottleneckSubtitle}
         />
       </div>
 
