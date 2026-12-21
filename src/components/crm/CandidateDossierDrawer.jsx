@@ -35,6 +35,7 @@ import {
 import { Badge, Button, Skeleton, ErrorBanner } from '../ui/Primitives';
 import { useToast } from '../ui/ToastProvider';
 import DeliveryModal from './DeliveryModal';
+import AccessSourceBadge from './AccessSourceBadge';
 import { useCostMode, CostModeToggle, COST_MODES } from '../../lib/costMode';
 import { downloadQuestionnairePdf } from '../../lib/exportQuestionnairePdf';
 
@@ -547,14 +548,7 @@ export default function CandidateDossierDrawer({ lead, onClose, onUpdated }) {
                   <Badge tone={getScoreTone(score)}>
                     <span className="font-mono-num">Score: {score}/100</span>
                   </Badge>
-                  <Badge tone={isUnlocked ? 'emerald' : 'amber'} className="gap-1 py-0.5">
-                    {isUnlocked ? (
-                      <Unlock className="h-3 w-3 text-emerald-600" />
-                    ) : (
-                      <Lock className="h-3 w-3 text-amber-600" />
-                    )}
-                    <span>{isUnlocked ? 'Full Unlocked' : '50% Teaser'}</span>
-                  </Badge>
+                  <AccessSourceBadge lead={merged} showBatchSubtext />
                   <Badge tone="neutral">
                     <span className="font-mono-num">
                       AI Cost ({isOrOnly ? 'OR' : 'All'}): {formatCostUsd(displayedTotal)} /{' '}

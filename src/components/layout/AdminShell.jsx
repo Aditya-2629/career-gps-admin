@@ -4,6 +4,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import {
   Activity,
   Users,
+  Ticket,
   Cpu,
   Database,
   BookOpen,
@@ -38,6 +39,7 @@ import { CostModeToggle } from '../../lib/costMode';
 const NAV_ITEMS = [
   { to: '/', label: 'Overview', icon: Activity, end: true },
   { to: '/candidates', label: 'Candidates', icon: Users },
+  { to: '/access-codes', label: 'Access Codes', icon: Ticket },
   { to: '/market-engine', label: 'Market Engine', icon: Database },
   { to: '/telemetry', label: 'Telemetry', icon: Cpu },
   { to: '/knowledge-base', label: 'Knowledge Base', icon: BookOpen },

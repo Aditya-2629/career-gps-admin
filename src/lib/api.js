@@ -282,6 +282,23 @@ export const api = {
   // Candidates, Leads & Dual DOCX
   getLeads: (params) => request(`/api/admin/leads${buildQuery(params)}`),
   getLeadsStats: () => request('/api/admin/leads/stats'),
+
+  // Access Codes / Coupons
+  listAccessCodes: (params) =>
+    request(`/api/admin/access-codes${buildQuery(params)}`),
+  bulkGenerateAccessCodes: ({ count, batchLabel, expiresAt }) =>
+    request('/api/admin/access-codes/bulk-generate', {
+      method: 'POST',
+      body: JSON.stringify({
+        count,
+        batchLabel,
+        ...(expiresAt ? { expiresAt } : {}),
+      }),
+    }),
+  revokeAccessCode: (id) =>
+    request(`/api/admin/access-codes/${encodeURIComponent(id)}/revoke`, {
+      method: 'POST',
+    }),
   exportLeadsCsv: async (params) => {
     const { blob, filename } = await request(
       `/api/admin/leads/export.csv${buildQuery(params)}`,

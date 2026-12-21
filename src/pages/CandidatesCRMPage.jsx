@@ -45,6 +45,7 @@ import {
   ErrorBanner,
 } from '../components/ui/Primitives';
 import CandidateDossierDrawer from '../components/crm/CandidateDossierDrawer';
+import AccessSourceBadge, { getAccessSourceInfo } from '../components/crm/AccessSourceBadge';
 import KanbanBoard from '../components/crm/KanbanBoard';
 import { useCostMode, CostModeToggle, COST_MODES } from '../lib/costMode';
 import { useFxRate } from '../lib/fxRate';
@@ -616,19 +617,9 @@ export default function CandidatesCRMPage() {
       },
       {
         id: 'accessStatus',
-        accessorFn: (r) =>
-          r.isUnlocked || r.unlocked || r.accessStatus === 'unlocked'
-            ? 'Unlocked'
-            : '50% Teaser',
+        accessorFn: (r) => getAccessSourceInfo(r).label,
         header: 'Access',
-        cell: ({ getValue }) => {
-          const val = getValue();
-          return (
-            <Badge tone={val === 'Unlocked' ? 'emerald' : 'amber'}>
-              {val}
-            </Badge>
-          );
-        },
+        cell: ({ row }) => <AccessSourceBadge lead={row.original} />,
       },
       {
         id: 'pipelineStage',

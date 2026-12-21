@@ -5,6 +5,7 @@ import {
   Search,
   Activity,
   Users,
+  Ticket,
   Cpu,
   Database,
   BookOpen,
@@ -19,6 +20,7 @@ import { api } from '../../lib/api';
 const QUICK_ACTIONS = [
   { id: 'overview', label: 'Overview', to: '/', icon: Activity },
   { id: 'crm', label: 'Candidates', to: '/candidates', icon: Users },
+  { id: 'access-codes', label: 'Access Codes', to: '/access-codes', icon: Ticket },
   { id: 'market-engine', label: 'Market Engine', to: '/market-engine', icon: Database },
   { id: 'telemetry', label: 'Telemetry', to: '/telemetry', icon: Cpu },
   { id: 'knowledge-base', label: 'Knowledge Base', to: '/knowledge-base', icon: BookOpen },

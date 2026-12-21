@@ -5,6 +5,7 @@ import AdminShell from './components/layout/AdminShell';
 import LoginPage from './pages/LoginPage';
 import OverviewPage from './pages/OverviewPage';
 import CandidatesCRMPage from './pages/CandidatesCRMPage';
+import AccessCodesPage from './pages/AccessCodesPage';
 import TelemetryPage from './pages/TelemetryPage';
 import MarketEnginePage from './pages/MarketEnginePage';
 import KnowledgeBasePage from './pages/KnowledgeBasePage';
@@ -50,6 +51,7 @@ export default function App() {
           >
             <Route index element={<OverviewPage />} />
             <Route path="candidates" element={<CandidatesCRMPage />} />
+            <Route path="access-codes" element={<AccessCodesPage />} />
             <Route path="telemetry" element={<TelemetryPage />} />
             <Route path="market-engine" element={<MarketEnginePage />} />
             <Route path="knowledge-base" element={<KnowledgeBasePage />} />
