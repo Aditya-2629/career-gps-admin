@@ -24,6 +24,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { api, triggerBlobDownload, getCandidateAppBaseUrl } from '../../lib/api';
+import { buildReportUrl, normalizeReportUrl } from '../../lib/reportUrl';
 import {
   formatDate,
   formatInr,
@@ -515,7 +516,7 @@ export default function CandidateDossierDrawer({ lead, onClose, onUpdated }) {
   }
 
   const candidateAppBase = getCandidateAppBaseUrl();
-  const reportLink = `${candidateAppBase}/report?userId=${encodeURIComponent(userId)}`;
+  const reportLink = buildReportUrl(candidateAppBase, userId);
 
   return (
     <>
@@ -2116,10 +2117,11 @@ function CostTab({
                 <React.Fragment key={run.runId || run._id || i}>
                   {i > 0 && <span className="text-slate-400">→</span>}
                   <a
-                    href={
-                      run.reportUrl ||
-                      `${getCandidateAppBaseUrl()}/report?userId=${encodeURIComponent(run.userId || userId)}`
-                    }
+                    href={normalizeReportUrl(
+                      run.reportUrl,
+                      getCandidateAppBaseUrl(),
+                      run.userId || userId,
+                    )}
                     target="_blank"
                     rel="noreferrer"
                     className="font-mono-num inline-flex items-center gap-1 rounded bg-white px-1.5 py-0.5 font-semibold text-[#0F172A] shadow-2xs hover:text-[#15803D]"

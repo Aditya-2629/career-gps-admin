@@ -10,6 +10,7 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import { api, getCandidateAppBaseUrl } from '../../lib/api';
+import { normalizeReportUrl } from '../../lib/reportUrl';
 import { normalizeWhatsAppUrl } from '../../lib/format';
 import {
   loadMessageTemplates,
@@ -28,9 +29,11 @@ export default function DeliveryModal({ candidate, onClose, onDelivered }) {
 
   const candidateId = candidate?.userId || candidate?._id || candidate?.id || '';
   const candidateAppBase = getCandidateAppBaseUrl();
-  const reportUrl =
-    candidate?.reportUrl ||
-    (candidateId ? `${candidateAppBase}/report/${candidateId}` : `${candidateAppBase}/report`);
+  const reportUrl = normalizeReportUrl(
+    candidate?.reportUrl,
+    candidateAppBase,
+    candidateId,
+  );
 
   const templates = loadMessageTemplates();
   const templateKeys = Object.keys(templates);
