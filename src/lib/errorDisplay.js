@@ -103,7 +103,7 @@ export function normalizeStatus(rawStatus) {
 }
 
 export function statusLabel(status) {
-  return status === 'resolved' ? 'Theek ho gaya' : 'Abhi chal raha hai';
+  return status === 'resolved' ? 'Fixed' : 'Still happening';
 }
 
 /* One error group, normalised. `id` is null when the backend sent none —
@@ -116,7 +116,7 @@ export function normalizeError(raw, index = 0) {
   const summary =
     toText(r.summary) ||
     toText(r.title) ||
-    `${stepLabel(step)} step par error aaya`;
+    `Error at the ${stepLabel(step)} step`;
   const firstSeenAt = r.firstSeenAt ?? r.firstSeen ?? r.createdAt ?? null;
   const lastSeenAt = r.lastSeenAt ?? r.lastSeen ?? r.updatedAt ?? firstSeenAt;
   return {
