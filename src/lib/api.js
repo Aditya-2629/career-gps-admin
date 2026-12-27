@@ -97,6 +97,12 @@ function emitApiError(detail) {
   window.dispatchEvent(new CustomEvent('cgps:api-error', { detail }));
 }
 
+/* Pages that show their own plain-language error state (e.g. Errors page)
+ * pass suppressGlobalError so the shell banner does not duplicate it. */
+function maybeEmitApiError(options, detail) {
+  if (!options?.suppressGlobalError) emitApiError(detail);
+}
+
 export function clearGlobalApiError() {
   window.dispatchEvent(new CustomEvent('cgps:api-clear'));
 }
@@ -133,7 +139,7 @@ async function request(path, options = {}) {
     err.url = fullUrl;
     err.endpoint = `${method} ${path}`;
     err.isNetworkError = true;
-    emitApiError({
+    maybeEmitApiError(options, {
       status: 0,
       url: fullUrl,
       endpoint: `${method} ${path}`,
@@ -167,7 +173,7 @@ async function request(path, options = {}) {
       err.status = res.status;
       err.url = fullUrl;
       err.endpoint = `${method} ${path}`;
-      emitApiError({
+      maybeEmitApiError(options, {
         status: res.status,
         url: fullUrl,
         endpoint: `${method} ${path}`,
@@ -199,12 +205,19 @@ async function request(path, options = {}) {
     err.url = fullUrl;
     err.endpoint = `${method} ${path}`;
     err.data = data;
-    emitApiError({
-      status: res.status,
-      url: fullUrl,
-      endpoint: `${method} ${path}`,
-      message,
-    });
+    /* V2 ship-gate refusal (409): the delivery modal shows the reasons and
+       offers an explicit override inline, so no global error banner. */
+    const shipGate = data?.shipGate || data?.data?.shipGate || null;
+    if (res.status === 409 && shipGate) {
+      err.shipGate = shipGate;
+    } else {
+      maybeEmitApiError(options, {
+        status: res.status,
+        url: fullUrl,
+        endpoint: `${method} ${path}`,
+        message,
+      });
+    }
     throw err;
   }
 
@@ -462,4 +475,24 @@ export const api = {
     }),
   deleteKnowledgeEntry: (id) =>
     request(`/api/admin/knowledge-base/${id}`, { method: 'DELETE' }),
+
+  // Error Tracking (Errors page shows its own plain-language error state,
+  // so the global shell banner is suppressed for these three calls)
+  // status=all zaroori hai: backend default sirf open bhejta hai, to
+  // resolved error refresh par gayab ho jata aur "Theek ho gaya"
+  // filter hamesha khali rehta. Groups step+code se bounded hain,
+  // limit=200 summary ke liye sahi base hai.
+  listErrors: () =>
+    request('/api/admin/errors?status=all&limit=200', {
+      suppressGlobalError: true,
+    }),
+  getErrorDetail: (id) =>
+    request(`/api/admin/errors/${encodeURIComponent(id)}`, {
+      suppressGlobalError: true,
+    }),
+  resolveError: (id) =>
+    request(`/api/admin/errors/${encodeURIComponent(id)}/resolve`, {
+      method: 'POST',
+      suppressGlobalError: true,
+    }),
 };

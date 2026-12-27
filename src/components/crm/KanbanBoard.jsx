@@ -3,6 +3,7 @@ import { motion } from 'framer-motion';
 import { Eye, Unlock, ExternalLink, GripVertical } from 'lucide-react';
 import { Badge } from '../ui/Primitives';
 import { useCostMode, COST_MODES } from '../../lib/costMode';
+import { listRowV2Badges, latestAttemptDisplay } from '../../lib/v2Display';
 import {
   formatInr,
   formatUsd,
@@ -123,9 +124,14 @@ export default function KanbanBoard({
               ) : (
                 items.map((row, cardIdx) => {
                   const id = row._id || row.id || `card-${cardIdx}`;
-                  const score = Number(
-                    row.overallScore ?? row.score ?? row.atsScore ?? 0
-                  );
+                  const rawScore =
+                    row.overallScore ?? row.score ?? row.atsScore ?? null;
+                  const score =
+                    rawScore !== null && Number.isFinite(Number(rawScore))
+                      ? Number(rawScore)
+                      : null;
+                  const v2Badges = listRowV2Badges(row);
+                  const latestAttempt = latestAttemptDisplay(row);
                   // Same cost-mode rule as the table's Run Cost column:
                   // OR-only mode strips the Apify share; Complete shows total.
                   const totalCostUsd = Number(
@@ -184,13 +190,35 @@ export default function KanbanBoard({
                       </div>
 
                       <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-                        <Badge tone={getScoreTone(score)}>
-                          <span className="font-mono-num">{score}/100</span>
-                        </Badge>
+                        {score === null ? (
+                          <Badge tone="neutral">Not assessed</Badge>
+                        ) : (
+                          <Badge tone={getScoreTone(score)}>
+                            <span className="font-mono-num">{score}/100</span>
+                          </Badge>
+                        )}
                         {row.bottleneckPhase && (
                           <Badge tone="amber">{row.bottleneckPhase}</Badge>
                         )}
+                        {v2Badges.map((b) => (
+                          <Badge key={b.key} tone={b.tone}>
+                            <span title={b.title}>{b.label}</span>
+                          </Badge>
+                        ))}
                       </div>
+
+                      {latestAttempt && (
+                        <div className="font-mono-num mt-2 text-[10px] leading-snug text-slate-500">
+                          {latestAttempt.isFallback ? 'Created ' : 'Attempt '}
+                          {latestAttempt.attemptedAt}
+                          {!latestAttempt.isFallback && latestAttempt.count > 1
+                            ? ` (${latestAttempt.count} attempts)`
+                            : ''}
+                          {!latestAttempt.isFallback && latestAttempt.reportGeneratedAt
+                            ? ` · Report ${latestAttempt.reportGeneratedAt}`
+                            : ''}
+                        </div>
+                      )}
 
                       <div className="mt-2.5 flex items-center justify-between border-t border-slate-100 pt-2">
                         <span className="font-mono-num text-[11px] text-slate-500">

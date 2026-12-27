@@ -8,6 +8,7 @@ import {
   Copy,
   Check,
   ExternalLink,
+  ShieldAlert,
 } from 'lucide-react';
 import { api, getCandidateAppBaseUrl } from '../../lib/api';
 import { normalizeReportUrl } from '../../lib/reportUrl';
@@ -16,7 +17,13 @@ import {
   loadMessageTemplates,
   interpolateTemplate,
 } from '../../lib/templates';
-import { Button } from '../ui/Primitives';
+import { Badge, Button } from '../ui/Primitives';
+import {
+  normalizeShipGate,
+  shipGateFromError,
+  prepDisplay,
+  prepDocSourceLabel,
+} from '../../lib/v2Display';
 import { useToast } from '../ui/ToastProvider';
 
 export default function DeliveryModal({ candidate, onClose, onDelivered }) {
@@ -102,6 +109,14 @@ export default function DeliveryModal({ candidate, onClose, onDelivered }) {
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+  /* V2 ship gate: known upfront from the dossier, or learned from a 409. */
+  const [serverShipGate, setServerShipGate] = useState(null);
+  const [overrideShipGate, setOverrideShipGate] = useState(false);
+  const knownShipGate = normalizeShipGate(candidate);
+  const shipGate = serverShipGate?.present ? serverShipGate : knownShipGate;
+  const shipGateBlocked = shipGate.present && shipGate.blocked;
+  const prep = prepDisplay(candidate?.v2?.prep);
+  const prepSource = prepDocSourceLabel(candidate?.interviewPrepDoc, candidate?.v2);
 
   function handleDeliveryModeChange(mode) {
     setDeliveryMode(mode);
@@ -174,6 +189,12 @@ export default function DeliveryModal({ candidate, onClose, onDelivered }) {
       setError('Select at least one channel: Email or WhatsApp.');
       return;
     }
+    if (shipGateBlocked && !overrideShipGate) {
+      setError(
+        'Ship-gate is blocked. Review the reasons and tick the explicit override to send anyway.'
+      );
+      return;
+    }
     setError('');
     setSuccess('');
     setSending(true);
@@ -195,13 +216,26 @@ export default function DeliveryModal({ candidate, onClose, onDelivered }) {
         email,
         phone,
         reportUrl: !isPrepOnly && includeReport ? reportUrl : '',
+        ...(shipGateBlocked && overrideShipGate
+          ? { overrideShipGate: true }
+          : {}),
       });
       setSuccess('Delivery triggered via backend.');
       toast.success(`Full report & assets dispatched for ${name}!`, 'Delivery Dispatched');
       onDelivered?.();
     } catch (err) {
-      setError(err.message || 'Failed to trigger delivery.');
-      toast.error(err.message || 'Failed to trigger delivery.', 'Delivery Error');
+      const gateFromServer = shipGateFromError(err);
+      if (err?.status === 409 && gateFromServer.present) {
+        /* Backend refused: show reasons inline, require explicit override. */
+        setServerShipGate(gateFromServer);
+        setOverrideShipGate(false);
+        setError(
+          'Delivery blocked by the ship gate (409). Review the reasons below and tick the explicit override to send anyway.'
+        );
+      } else {
+        setError(err.message || 'Failed to trigger delivery.');
+        toast.error(err.message || 'Failed to trigger delivery.', 'Delivery Error');
+      }
     } finally {
       setSending(false);
     }
@@ -254,6 +288,47 @@ export default function DeliveryModal({ candidate, onClose, onDelivered }) {
           {success && (
             <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-700">
               {success}
+            </div>
+          )}
+
+          <p className="rounded-lg bg-[#F8FAFC] px-3 py-2 text-[11px] leading-relaxed text-slate-500">
+            Flow: 50% teaser → full report unlocks free after WhatsApp/call
+            booking. The candidate never downloads the rewritten resume —
+            admin sends the free ATS resume + prep doc after booking.
+          </p>
+
+          {shipGateBlocked && (
+            <div
+              role="alert"
+              className="space-y-2 rounded-lg border border-rose-300 bg-rose-50 px-3 py-2.5"
+            >
+              <div className="flex items-center gap-2 text-xs font-semibold text-rose-800">
+                <ShieldAlert className="h-4 w-4 shrink-0 text-rose-600" />
+                Ship-gate BLOCKED — normal send is disabled
+              </div>
+              {shipGate.reasons.length > 0 ? (
+                <ul className="list-disc space-y-0.5 pl-9 text-xs text-rose-800">
+                  {shipGate.reasons.map((reason, i) => (
+                    <li key={i}>{reason}</li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="pl-6 text-xs text-rose-700">
+                  No reasons returned — check the V2 Review tab in the dossier.
+                </p>
+              )}
+              <label className="flex cursor-pointer items-start gap-2 pl-6 text-xs font-medium text-rose-900">
+                <input
+                  type="checkbox"
+                  checked={overrideShipGate}
+                  onChange={(e) => setOverrideShipGate(e.target.checked)}
+                  className="mt-0.5 accent-rose-600"
+                />
+                <span>
+                  I reviewed the block reasons and explicitly override the
+                  ship gate for this delivery.
+                </span>
+              </label>
             </div>
           )}
 
@@ -435,11 +510,23 @@ export default function DeliveryModal({ candidate, onClose, onDelivered }) {
                 className="accent-[#15803D]"
               />
               <div className="min-w-0 text-xs">
-                <div className="font-medium text-[#0F172A]">
+                <div className="flex flex-wrap items-center gap-1.5 font-medium text-[#0F172A]">
                   Include Interview Prep Doc (.pdf)
+                  {prepSource && <Badge tone="sky">{prepSource}</Badge>}
+                  {prep.present && prep.status && (
+                    <Badge tone={prep.status === 'blocked' ? 'rose' : 'neutral'}>
+                      {prep.statusLabel}
+                    </Badge>
+                  )}
                 </div>
                 <div className="truncate text-[11px] text-slate-500">
                   Attach custom Interview Defense &amp; Prep Doc PDF
+                  {prep.present && prep.suggestedMetricCount !== null
+                    ? ` · ${prep.suggestedMetricCount} suggested metrics`
+                    : ''}
+                  {prep.present && prep.prepCardCount !== null
+                    ? ` · ${prep.prepCardCount} prep cards`
+                    : ''}
                 </div>
               </div>
             </label>
@@ -523,14 +610,22 @@ export default function DeliveryModal({ candidate, onClose, onDelivered }) {
               </Button>
               <Button
                 type="submit"
+                variant={shipGateBlocked && overrideShipGate ? 'danger' : 'primary'}
                 disabled={
                   sending ||
                   (!sendEmail && !sendWhatsApp) ||
-                  (!includeReport && !attachDocx)
+                  (!includeReport && !attachDocx && !includePrepDoc) ||
+                  (shipGateBlocked && !overrideShipGate)
                 }
               >
                 <Send className="h-3.5 w-3.5" />
-                {sending ? 'Sending…' : 'Trigger Delivery'}
+                {sending
+                  ? 'Sending…'
+                  : shipGateBlocked
+                    ? overrideShipGate
+                      ? 'Override & Send'
+                      : 'Blocked by Ship Gate'
+                    : 'Trigger Delivery'}
               </Button>
             </div>
           </div>

@@ -10,6 +10,7 @@ import TelemetryPage from './pages/TelemetryPage';
 import MarketEnginePage from './pages/MarketEnginePage';
 import KnowledgeBasePage from './pages/KnowledgeBasePage';
 import SettingsPage from './pages/SettingsPage';
+import ErrorsPage from './pages/ErrorsPage';
 import { ToastProvider } from './components/ui/ToastProvider';
 
 function RequireAuth({ children }) {
@@ -55,6 +56,7 @@ export default function App() {
             <Route path="telemetry" element={<TelemetryPage />} />
             <Route path="market-engine" element={<MarketEnginePage />} />
             <Route path="knowledge-base" element={<KnowledgeBasePage />} />
+            <Route path="errors" element={<ErrorsPage />} />
             <Route path="settings" element={<SettingsPage />} />
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />

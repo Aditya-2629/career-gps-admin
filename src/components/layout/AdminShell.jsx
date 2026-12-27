@@ -20,6 +20,7 @@ import {
   Menu,
   X,
   AlertOctagon,
+  AlertTriangle,
   Server,
 } from 'lucide-react';
 import CommandPalette from './CommandPalette';
@@ -43,6 +44,7 @@ const NAV_ITEMS = [
   { to: '/market-engine', label: 'Market Engine', icon: Database },
   { to: '/telemetry', label: 'Telemetry', icon: Cpu },
   { to: '/knowledge-base', label: 'Knowledge Base', icon: BookOpen },
+  { to: '/errors', label: 'Errors', icon: AlertTriangle },
   { to: '/settings', label: 'Settings', icon: Sliders },
 ];
 

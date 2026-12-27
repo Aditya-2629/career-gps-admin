@@ -29,7 +29,6 @@ import {
 } from 'lucide-react';
 import { api, triggerBlobDownload } from '../lib/api';
 import {
-  formatDate,
   formatInr,
   formatUsd,
   getScoreTone,
@@ -46,6 +45,7 @@ import {
 } from '../components/ui/Primitives';
 import CandidateDossierDrawer from '../components/crm/CandidateDossierDrawer';
 import AccessSourceBadge, { getAccessSourceInfo } from '../components/crm/AccessSourceBadge';
+import { listRowV2Badges, latestAttemptDisplay } from '../lib/v2Display';
 import KanbanBoard from '../components/crm/KanbanBoard';
 import { useCostMode, CostModeToggle, COST_MODES } from '../lib/costMode';
 import { useFxRate } from '../lib/fxRate';
@@ -510,9 +510,9 @@ export default function CandidatesCRMPage() {
                 <div className="truncate font-medium text-[#0F172A]">
                   {name}
                 </div>
-                {r.jobTitle && (
-                  <div className="truncate text-[11px] text-slate-500">
-                    {r.jobTitle}
+                {(r.jobTitle || r.email) && (
+                  <div className="max-w-[220px] truncate text-[11px] text-slate-500">
+                    {[r.jobTitle, r.email].filter(Boolean).join(' · ')}
                   </div>
                 )}
               </div>
@@ -562,14 +562,6 @@ export default function CandidatesCRMPage() {
         },
       },
       {
-        id: 'email',
-        accessorKey: 'email',
-        header: 'Email',
-        cell: ({ getValue }) => (
-          <span className="text-slate-600">{getValue() || '—'}</span>
-        ),
-      },
-      {
         id: 'targetRole',
         accessorFn: (r) => r.targetRole || r.role || '',
         header: 'Target Role & YOE',
@@ -591,10 +583,15 @@ export default function CandidatesCRMPage() {
       },
       {
         id: 'score',
-        accessorFn: (r) => Number(r.overallScore ?? r.score ?? r.atsScore ?? 0),
+        accessorFn: (r) => Number(r.overallScore ?? r.score ?? r.atsScore ?? -1),
         header: 'Score',
-        cell: ({ getValue }) => {
-          const val = getValue();
+        cell: ({ row }) => {
+          const raw =
+            row.original.overallScore ?? row.original.score ?? row.original.atsScore ?? null;
+          if (raw === null || !Number.isFinite(Number(raw))) {
+            return <span className="text-xs text-slate-400 italic">Not assessed</span>;
+          }
+          const val = Number(raw);
           return (
             <Badge tone={getScoreTone(val)}>
               <span className="font-mono-num font-semibold">{val}/100</span>
@@ -620,6 +617,26 @@ export default function CandidatesCRMPage() {
         accessorFn: (r) => getAccessSourceInfo(r).label,
         header: 'Access',
         cell: ({ row }) => <AccessSourceBadge lead={row.original} />,
+      },
+      {
+        id: 'v2Status',
+        accessorFn: (r) => listRowV2Badges(r).map((b) => b.label).join(' '),
+        header: 'V2',
+        cell: ({ row }) => {
+          const badges = listRowV2Badges(row.original);
+          if (badges.length === 0) {
+            return <span className="text-slate-400">—</span>;
+          }
+          return (
+            <div className="flex max-w-[180px] flex-wrap gap-1">
+              {badges.map((b) => (
+                <Badge key={b.key} tone={b.tone} className="whitespace-normal">
+                  <span title={b.title}>{b.label}</span>
+                </Badge>
+              ))}
+            </div>
+          );
+        },
       },
       {
         id: 'pipelineStage',
@@ -680,25 +697,40 @@ export default function CandidatesCRMPage() {
         },
       },
       {
-        id: 'callBooked',
-        accessorFn: (r) => Boolean(r.callBooked || r.isCallBooked),
-        header: 'Call Booked',
-        cell: ({ getValue }) =>
-          getValue() ? (
-            <Badge tone="emerald">Booked</Badge>
-          ) : (
-            <span className="text-xs text-slate-400">No</span>
-          ),
-      },
-      {
-        id: 'createdAt',
-        accessorKey: 'createdAt',
-        header: 'Created',
-        cell: ({ getValue }) => (
-          <span className="font-mono-num text-[11px] text-slate-500">
-            {formatDate(getValue())}
-          </span>
-        ),
+        id: 'attempts',
+        accessorFn: (r) => {
+          const times = (Array.isArray(r.attempts) ? r.attempts : [])
+            .map((a) => new Date(a?.attemptedAt || a?.reportGeneratedAt || 0).getTime())
+            .filter((t) => Number.isFinite(t) && t > 0);
+          return times.length
+            ? Math.max(...times)
+            : new Date(r.createdAt || 0).getTime() || 0;
+        },
+        header: 'Attempt / Report (IST)',
+        cell: ({ row }) => {
+          const latest = latestAttemptDisplay(row.original);
+          if (!latest) return <span className="text-slate-400">—</span>;
+          return (
+            <div className="min-w-[170px] text-[11px] leading-snug">
+              <div className="font-mono-num font-medium whitespace-nowrap text-[#0F172A]">
+                {latest.isFallback ? 'Created ' : 'Attempt '}
+                {latest.attemptedAt || '—'}
+                {!latest.isFallback && latest.count > 1 && (
+                  <span className="ml-1 text-slate-400">({latest.count} attempts)</span>
+                )}
+              </div>
+              <div className="font-mono-num whitespace-nowrap text-slate-500">
+                {latest.isFallback
+                  ? latest.reportGeneratedAt
+                    ? `Updated ${latest.reportGeneratedAt}`
+                    : 'Attempts data not returned'
+                  : latest.reportGeneratedAt
+                    ? `Report ${latest.reportGeneratedAt}`
+                    : 'Report not generated'}
+              </div>
+            </div>
+          );
+        },
       },
       {
         id: 'actions',

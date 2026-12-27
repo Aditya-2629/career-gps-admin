@@ -36,11 +36,14 @@ import {
 import { Badge, Button, Skeleton, ErrorBanner } from '../ui/Primitives';
 import { useToast } from '../ui/ToastProvider';
 import DeliveryModal from './DeliveryModal';
+import V2DossierSection from './V2DossierSection';
+import { normalizeShipGate, linkedinDisplay, prepDocSourceLabel, latestAttemptDisplay } from '../../lib/v2Display';
 import AccessSourceBadge from './AccessSourceBadge';
 import { useCostMode, CostModeToggle, COST_MODES } from '../../lib/costMode';
 import { downloadQuestionnairePdf } from '../../lib/exportQuestionnairePdf';
 
 const TABS = [
+  { id: 'v2', label: 'V2 Review', icon: ShieldCheck },
   { id: 'profile', label: 'Profile & Funnel', icon: User },
   { id: 'report', label: 'Report & Resume', icon: FileText },
   { id: 'cost', label: 'AI Cost & Run', icon: Coins },
@@ -153,9 +156,9 @@ function stageEntry(cb, keys) {
 }
 
 function asStageCost(v) {
-  if (v === undefined || v === null) return { cost: 0, tokens: null, present: false };
+  if (v === undefined || v === null) return { cost: 0, tokens: null, calls: null, present: false };
   if (typeof v === 'number' || typeof v === 'string') {
-    return { cost: Number(v) || 0, tokens: null, present: true };
+    return { cost: Number(v) || 0, tokens: null, calls: null, present: true };
   }
   if (typeof v === 'object') {
     const prompt = Number(v.promptTokens ?? 0) || 0;
@@ -164,17 +167,18 @@ function asStageCost(v) {
     return {
       cost: Number(v.costUsd ?? v.cost ?? v.amount ?? 0) || 0,
       tokens: tokens != null && Number(tokens) > 0 ? Number(tokens) : null,
+      calls: Number(v.callCount ?? v.calls ?? 0) > 0 ? Number(v.callCount ?? v.calls) : null,
       present: true,
     };
   }
-  return { cost: 0, tokens: null, present: false };
+  return { cost: 0, tokens: null, calls: null, present: false };
 }
 
 export default function CandidateDossierDrawer({ lead, onClose, onUpdated }) {
   const leadId = lead?._id || lead?.id;
   const userId = lead?.userId || lead?.user?._id || leadId;
 
-  const [activeTab, setActiveTab] = useState('profile');
+  const [activeTab, setActiveTab] = useState('v2');
   const [dossier, setDossier] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -268,7 +272,13 @@ export default function CandidateDossierDrawer({ lead, onClose, onUpdated }) {
       merged.accessStatus === 'unlocked' ||
       merged.accessLevel === 'full'
   );
-  const score = merged.overallScore ?? merged.score ?? merged.atsScore ?? 0;
+  const rawScore = merged.overallScore ?? merged.score ?? merged.atsScore ?? null;
+  const score =
+    rawScore !== null && Number.isFinite(Number(rawScore)) ? Number(rawScore) : null;
+  const v2 = dossier?.v2 || merged?.v2 || lead?.v2 || null;
+  const shipGate = normalizeShipGate(v2 || merged);
+  const attempts = dossier?.attempts || merged?.attempts || lead?.attempts || null;
+  const latestAttempt = latestAttemptDisplay({ attempts, ...merged });
   const bullets =
     dossier?.bullets ||
     dossier?.bulletTriage ||
@@ -301,6 +311,10 @@ export default function CandidateDossierDrawer({ lead, onClose, onUpdated }) {
   const costBreakdown = costBreakdownRaw && typeof costBreakdownRaw === 'object'
     ? costBreakdownRaw
     : null;
+  // costBreakdownDetail (27 Dec): stage-wise {costUsd,tokens,callCount}.
+  // Na ho to purana numeric breakdown hi chalega (rollback-safe).
+  const costBreakdownDetail =
+    dossier?.costBreakdownDetail || merged.costBreakdownDetail || null;
   const totalUsd = Number(
     merged.aiCostUsd ??
       merged.runCostUsd ??
@@ -344,7 +358,7 @@ export default function CandidateDossierDrawer({ lead, onClose, onUpdated }) {
         key: def.key,
         label: def.label,
         optional: Boolean(def.optional),
-        ...asStageCost(stageEntry(costBreakdown, def.keys)),
+        ...asStageCost(stageEntry(costBreakdownDetail, def.keys) ?? stageEntry(costBreakdown, def.keys)),
       })).filter((st) => !st.optional || st.present);
   const tokenUsage = dossier?.tokenUsage || dossier?.tokens || merged.tokenUsage || null;
   const totalTokens =
@@ -546,9 +560,19 @@ export default function CandidateDossierDrawer({ lead, onClose, onUpdated }) {
                   <h2 className="text-base font-semibold text-[#0F172A]">
                     {merged.name || merged.fullName || 'Candidate Dossier'}
                   </h2>
-                  <Badge tone={getScoreTone(score)}>
-                    <span className="font-mono-num">Score: {score}/100</span>
+                  <Badge tone={score === null ? 'neutral' : getScoreTone(score)}>
+                    <span className="font-mono-num">
+                      {score === null ? 'Score: not assessed' : `Score: ${score}/100`}
+                    </span>
                   </Badge>
+                  {shipGate.present && shipGate.blocked && (
+                    <Badge tone="rose" className="gap-1">
+                      Ship-gate blocked
+                    </Badge>
+                  )}
+                  {v2?.needsAdminReview === true && (
+                    <Badge tone="amber">Needs review</Badge>
+                  )}
                   <AccessSourceBadge lead={merged} showBatchSubtext />
                   <Badge tone="neutral">
                     <span className="font-mono-num">
@@ -568,7 +592,15 @@ export default function CandidateDossierDrawer({ lead, onClose, onUpdated }) {
                   {merged.yoe != null && (
                     <span className="font-mono-num">{merged.yoe} YOE</span>
                   )}
-                  <span className="font-mono-num">Created {formatDate(merged.createdAt)}</span>
+                  {latestAttempt && (
+                    <span className="font-mono-num">
+                      {latestAttempt.isFallback
+                        ? `Created ${latestAttempt.attemptedAt}`
+                        : `Last attempt ${latestAttempt.attemptedAt}${
+                            latestAttempt.count > 1 ? ` (${latestAttempt.count} attempts)` : ''
+                          }`}
+                    </span>
+                  )}
                 </div>
               </div>
 
@@ -633,6 +665,10 @@ export default function CandidateDossierDrawer({ lead, onClose, onUpdated }) {
               </div>
             ) : (
               <TabErrorBoundary tabKey={`${leadId}-${activeTab}`}>
+                {activeTab === 'v2' && (
+                  <V2DossierSection v2={v2} attempts={attempts} fallbackSource={merged} />
+                )}
+
                 {activeTab === 'profile' && (
                   <ProfileTab
                     merged={merged}
@@ -659,6 +695,7 @@ export default function CandidateDossierDrawer({ lead, onClose, onUpdated }) {
                     onPrepDocPdf={handlePrepDocPdf}
                     loading={loading}
                     toast={toast}
+                    v2={v2}
                   />
                 )}
 
@@ -686,6 +723,7 @@ export default function CandidateDossierDrawer({ lead, onClose, onUpdated }) {
                     savingBullet={savingBullet}
                     onSaveBullet={handleSaveBullet}
                     reportLink={reportLink}
+                    v2={v2}
                   />
                 )}
 
@@ -741,7 +779,12 @@ export default function CandidateDossierDrawer({ lead, onClose, onUpdated }) {
       <AnimatePresence>
         {showDelivery && (
           <DeliveryModal
-            candidate={merged}
+            candidate={{
+              ...merged,
+              v2,
+              interviewPrepDoc:
+                dossier?.interviewPrepDoc || merged?.interviewPrepDoc || null,
+            }}
             onClose={() => setShowDelivery(false)}
             onDelivered={() => {
               loadDossier();
@@ -778,6 +821,7 @@ function ProfileTab({
   onPrepDocPdf,
   loading,
   toast,
+  v2,
 }) {
   const qa =
     questionnaireAnswers && typeof questionnaireAnswers === 'object'
@@ -875,7 +919,7 @@ function ProfileTab({
         <div className="rounded-lg border border-[#E2E8F0] p-3.5">
           <div className="text-[11px] text-slate-500">Overall Score</div>
           <div className="font-mono-num mt-1 text-xl font-semibold text-[#0F172A]">
-            {score}/100
+            {score === null ? 'Not assessed' : `${score}/100`}
           </div>
         </div>
         <div className="rounded-lg border border-[#E2E8F0] p-3.5">
@@ -938,6 +982,9 @@ function ProfileTab({
                       {highRisk} High Risk · {mediumRisk} Medium · {prepHours} hrs prep
                     </span>
                   </Badge>
+                )}
+                {prepDocSourceLabel(interviewPrepDoc, v2) && (
+                  <Badge tone="sky">{prepDocSourceLabel(interviewPrepDoc, v2)}</Badge>
                 )}
               </div>
               <p className="text-[11px] text-slate-500">
@@ -1276,7 +1323,17 @@ function ReportTab({
   savingBullet,
   onSaveBullet,
   reportLink,
+  v2,
 }) {
+  /* V2 LinkedIn is ONE score; null means could not access / not assessed.
+     When v2.linkedin is present it wins over any legacy score fields. */
+  const v2Linkedin = v2?.linkedin ? linkedinDisplay(v2.linkedin) : null;
+  const legacyLinkedinScore = linkedin.score ?? merged.linkedinScore ?? null;
+  const linkedinScoreDisplay = v2Linkedin
+    ? v2Linkedin.scoreDisplay
+    : legacyLinkedinScore !== null
+      ? `${legacyLinkedinScore}/100`
+      : 'Could not access / not assessed';
   // Skills to verify — derived only from data the dossier already returns.
   // No skill names are invented: items quote the audit's own wording.
   const hurtingBullets = (Array.isArray(bullets) ? bullets : []).filter((b) => {
@@ -1354,7 +1411,9 @@ function ReportTab({
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <div className="rounded-lg border border-[#E2E8F0] p-3.5">
           <div className="text-[11px] text-slate-500">Overall Score</div>
-          <div className="font-mono-num mt-1 text-xl font-semibold text-[#0F172A]">{score}/100</div>
+          <div className="font-mono-num mt-1 text-xl font-semibold text-[#0F172A]">
+            {score === null ? 'Not assessed' : `${score}/100`}
+          </div>
         </div>
         <div className="rounded-lg border border-[#E2E8F0] p-3.5">
           <div className="text-[11px] text-slate-500">ATS Keyword Match</div>
@@ -1365,8 +1424,7 @@ function ReportTab({
         <div className="rounded-lg border border-[#E2E8F0] p-3.5">
           <div className="text-[11px] text-slate-500">LinkedIn Score</div>
           <div className="font-mono-num mt-1 text-xl font-semibold text-[#0F172A]">
-            {linkedin.score ?? merged.linkedinScore ?? '—'}
-            {linkedin.score != null || merged.linkedinScore != null ? '/100' : ''}
+            {linkedinScoreDisplay}
           </div>
         </div>
         <div className="rounded-lg border border-[#E2E8F0] p-3.5">
@@ -1377,7 +1435,10 @@ function ReportTab({
         </div>
       </div>
 
-      {/* Skills to verify (from audit data only) */}
+      {/* Skills to verify — legacy audit view; hidden when V2 data is
+          present because the V2 Review tab covers keyword alignment and
+          truth issues without duplication. */}
+      {!v2 && (
       <div className="rounded-lg border border-[#E2E8F0] p-4">
         <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
           Skills to Verify
@@ -1420,6 +1481,7 @@ function ReportTab({
           </ul>
         )}
       </div>
+      )}
 
       {/* Bullet Audit & Override */}
       <div>
@@ -1557,12 +1619,12 @@ function ReportTab({
         <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
           LinkedIn Studio
         </h3>
+        {!v2Linkedin && (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
           <div className="rounded-lg border border-[#E2E8F0] p-3.5">
-            <div className="text-[11px] text-slate-500">LinkedIn Score</div>
+            <div className="text-[11px] text-slate-500">LinkedIn Score (one score)</div>
             <div className="font-mono-num mt-1 text-lg font-semibold text-[#0F172A]">
-              {linkedin.score ?? merged.linkedinScore ?? '—'}
-              {linkedin.score != null || merged.linkedinScore != null ? '/100' : ''}
+              {linkedinScoreDisplay}
             </div>
           </div>
           <div className="rounded-lg border border-[#E2E8F0] p-3.5">
@@ -1592,14 +1654,26 @@ function ReportTab({
             </div>
           </div>
         </div>
+        )}
 
         <div className="rounded-lg border border-[#E2E8F0] p-4">
-          <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-            Recommended / Role-First Headline
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              Recommended / Role-First Headline
+            </span>
+            {v2Linkedin?.headlineHasOpenToWork === true && (
+              <Badge tone="emerald">Open to Work ✓</Badge>
+            )}
+            {v2Linkedin?.headlineHasOpenToWork === false && (
+              <Badge tone="rose">Missing “Open to Work”</Badge>
+            )}
           </div>
           <p className="mt-1.5 text-sm font-medium whitespace-pre-wrap text-[#0F172A]">
             {renderText(
-              linkedin.recommendedHeadline || linkedin.currentHeadline || linkedin.headline,
+              v2Linkedin?.recommendedHeadline ||
+                linkedin.recommendedHeadline ||
+                linkedin.currentHeadline ||
+                linkedin.headline,
               'No headline audit available.'
             )}
           </p>
@@ -2034,6 +2108,7 @@ function CostTab({
             <thead className="border-b border-[#E2E8F0] bg-[#F8FAFC] text-[11px] font-semibold uppercase tracking-wider text-slate-500">
               <tr>
                 <th className="px-3.5 py-2.5">Stage</th>
+                <th className="font-mono-num px-3.5 py-2.5 text-right">Calls</th>
                 <th className="font-mono-num px-3.5 py-2.5 text-right">Tokens</th>
                 <th className="font-mono-num px-3.5 py-2.5 text-right">Cost (USD)</th>
                 <th className="font-mono-num px-3.5 py-2.5 text-right">Cost (INR)</th>
@@ -2058,6 +2133,9 @@ function CostTab({
                       )}
                     </td>
                     <td className="font-mono-num px-3.5 py-2.5 text-right">
+                      {st.calls != null ? formatNumber(st.calls) : '—'}
+                    </td>
+                    <td className="font-mono-num px-3.5 py-2.5 text-right">
                       {st.tokens != null ? formatNumber(st.tokens) : '—'}
                     </td>
                     <td className="font-mono-num px-3.5 py-2.5 text-right">
@@ -2072,6 +2150,11 @@ function CostTab({
               <tr className="bg-[#F8FAFC] font-semibold text-[#0F172A]">
                 <td className="px-3.5 py-2.5">Stages sum ({isOrOnly ? 'OR' : 'All'})</td>
                 <td className="font-mono-num px-3.5 py-2.5 text-right">
+                  {costStages.some((st) => st.calls != null)
+                    ? formatNumber(costStages.reduce((sum, st) => sum + (st.calls || 0), 0))
+                    : '—'}
+                </td>
+                <td className="font-mono-num px-3.5 py-2.5 text-right">
                   {totalTokens != null ? formatNumber(totalTokens) : '—'}
                 </td>
                 <td className="font-mono-num px-3.5 py-2.5 text-right">
@@ -2083,6 +2166,7 @@ function CostTab({
               </tr>
               <tr className="font-semibold text-[#0F172A]">
                 <td className="px-3.5 py-2.5">Run total (as returned)</td>
+                <td className="px-3.5 py-2.5 text-right">—</td>
                 <td className="px-3.5 py-2.5 text-right">—</td>
                 <td className="font-mono-num px-3.5 py-2.5 text-right">
                   {formatCostUsd(displayedTotal)}
@@ -2179,7 +2263,7 @@ function CrmTab({
   const phaseNote = merged.bottleneckPhase
     ? ` Your main friction is ${merged.bottleneckPhase}.`
     : '';
-  const openerText = `Hi ${candName}, I reviewed your Crafture Career GPS report for ${roleName} (Score: ${score}/100).${phaseNote} Are you free for a quick 10-min walkthrough to unlock your tailored ATS resume?`;
+  const openerText = `Hi ${candName}, I reviewed your Crafture Career GPS report for ${roleName}${score === null ? '' : ` (Score: ${score}/100)`}.${phaseNote} Are you free for a quick 10-min walkthrough? Your full report unlocks free after booking, and we then send your free ATS resume + prep doc.`;
   const waUrl = normalizeWhatsAppUrl(merged.phone || merged.whatsapp, openerText);
 
   return (
@@ -2317,7 +2401,10 @@ function CrmTab({
         <div>
           <h3 className="text-xs font-semibold text-[#0F172A]">Deliver Report &amp; Resume</h3>
           <p className="text-[11px] text-slate-500">
-            Send the unlocked report link + ATS .docx by email / WhatsApp.
+            Flow: 50% teaser → full report unlocks free after WhatsApp/call
+            booking. The candidate never downloads the rewritten resume —
+            admin sends the free ATS resume + prep doc after booking, by
+            email / WhatsApp.
           </p>
         </div>
         <Button variant="primary" size="sm" onClick={onShowDelivery}>
