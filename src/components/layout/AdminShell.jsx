@@ -109,7 +109,7 @@ export default function AdminShell() {
 
   useEffect(() => {
     fetchTopbarStatus();
-    const id = setInterval(fetchTopbarStatus, 15000);
+    const id = setInterval(() => { if (!document.hidden) fetchTopbarStatus(); }, 60000);
     return () => clearInterval(id);
   }, [fetchTopbarStatus]);
 

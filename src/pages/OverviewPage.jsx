@@ -223,7 +223,7 @@ export default function OverviewPage() {
 
   useEffect(() => {
     loadData();
-    const id = setInterval(loadData, 15000);
+    const id = setInterval(() => { if (!document.hidden) loadData(); }, 60000);
     const onRefresh = () => loadData();
     window.addEventListener('cgps:refresh', onRefresh);
     return () => {

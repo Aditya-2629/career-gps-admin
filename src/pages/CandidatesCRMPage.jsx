@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useMemo, useCallback } from 'react';
+import React, { useEffect, useState, useMemo, useCallback, Suspense, lazy } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useToast } from '../components/ui/ToastProvider';
@@ -43,10 +43,11 @@ import {
   EmptyState,
   ErrorBanner,
 } from '../components/ui/Primitives';
-import CandidateDossierDrawer from '../components/crm/CandidateDossierDrawer';
+/* PERF: drawer pulls the PDF/DOCX chain; load it on first candidate click, not with the CRM table. */
+const CandidateDossierDrawer = lazy(() => import('../components/crm/CandidateDossierDrawer'));
 import AccessSourceBadge, { getAccessSourceInfo } from '../components/crm/AccessSourceBadge';
 import { listRowV2Badges, latestAttemptDisplay } from '../lib/v2Display';
-import KanbanBoard from '../components/crm/KanbanBoard';
+const KanbanBoard = lazy(() => import('../components/crm/KanbanBoard'));
 import { useCostMode, CostModeToggle, COST_MODES } from '../lib/costMode';
 import { useFxRate } from '../lib/fxRate';
 
@@ -1018,12 +1019,14 @@ export default function CandidatesCRMPage() {
             <Skeleton className="h-64 w-full" />
           </Surface>
         ) : (
+          <Suspense fallback={<Surface className="p-5"><Skeleton className="h-64 w-full" /></Surface>}>
           <KanbanBoard
             leads={filteredData}
             onMoveStage={handleMoveStage}
             onSelectLead={setSelectedLead}
             onQuickUnlock={handleQuickUnlock}
           />
+          </Suspense>
         )
       ) : (
         <Surface className="overflow-hidden">
@@ -1216,11 +1219,13 @@ export default function CandidatesCRMPage() {
 
       <AnimatePresence>
         {selectedLead && (
-          <CandidateDossierDrawer
+          <Suspense fallback={null}>
+            <CandidateDossierDrawer
             lead={selectedLead}
             onClose={() => setSelectedLead(null)}
             onUpdated={loadLeads}
           />
+          </Suspense>
         )}
       </AnimatePresence>
     </div>

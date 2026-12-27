@@ -107,7 +107,7 @@ export function clearGlobalApiError() {
   window.dispatchEvent(new CustomEvent('cgps:api-clear'));
 }
 
-async function request(path, options = {}) {
+async function requestRaw(path, options = {}) {
   const token = getAuthToken();
   const baseUrl = getApiBaseUrl();
   const method = (options.method || 'GET').toUpperCase();
@@ -233,6 +233,47 @@ export function triggerBlobDownload(blob, fallbackName) {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/* PERF (27 Dec 2026): shell + overview + CRM asked the same heavy GETs
+ * at the same time (overview/balance/settings/leads), each paying a
+ * ~330ms Mongo round-trip on a far-away DB. In-flight dedupe for every
+ * GET + a 10s cache for the heavy read-only admin endpoints. Any
+ * mutation or the manual refresh button clears the cache, so unlock /
+ * stage changes never show stale data. */
+const _inflightGets = new Map();
+const _getCache = new Map();
+const CACHEABLE_GET = [
+  '/api/admin/analytics/overview',
+  '/api/admin/telemetry/openrouter-balance',
+  '/api/admin/settings',
+  '/api/admin/leads?',
+  '/api/admin/leads/stats',
+  '/api/admin/stats',
+];
+if (typeof window !== 'undefined') {
+  window.addEventListener('cgps:refresh', () => _getCache.clear());
+}
+async function request(path, options = {}) {
+  const method = (options.method || 'GET').toUpperCase();
+  if (method !== 'GET' || options.responseType === 'blob') {
+    _getCache.clear();
+    return requestRaw(path, options);
+  }
+  const cacheable = CACHEABLE_GET.some((prefix) => path.startsWith(prefix));
+  if (cacheable) {
+    const hit = _getCache.get(path);
+    if (hit && Date.now() - hit.at < 10000) return hit.data;
+  }
+  if (_inflightGets.has(path)) return _inflightGets.get(path);
+  const promise = requestRaw(path, options)
+    .then((data) => {
+      if (cacheable) _getCache.set(path, { at: Date.now(), data });
+      return data;
+    })
+    .finally(() => _inflightGets.delete(path));
+  _inflightGets.set(path, promise);
+  return promise;
 }
 
 export const api = {

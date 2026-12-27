@@ -1,17 +1,38 @@
-import React from 'react';
+import React, { Suspense, lazy } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { getAuthToken } from './lib/api';
 import AdminShell from './components/layout/AdminShell';
 import LoginPage from './pages/LoginPage';
-import OverviewPage from './pages/OverviewPage';
-import CandidatesCRMPage from './pages/CandidatesCRMPage';
-import AccessCodesPage from './pages/AccessCodesPage';
-import TelemetryPage from './pages/TelemetryPage';
-import MarketEnginePage from './pages/MarketEnginePage';
-import KnowledgeBasePage from './pages/KnowledgeBasePage';
-import SettingsPage from './pages/SettingsPage';
-import ErrorsPage from './pages/ErrorsPage';
 import { ToastProvider } from './components/ui/ToastProvider';
+
+/* PERF (27 Dec 2026): every page was in one 1.7MB bundle (504KB gzip) —
+ * recharts/jspdf/market/telemetry all downloaded before the first screen.
+ * Route-level lazy: initial load is shell + the page actually opened;
+ * other pages load on first visit (and are cached by the browser). */
+const OverviewPage = lazy(() => import('./pages/OverviewPage'));
+const CandidatesCRMPage = lazy(() => import('./pages/CandidatesCRMPage'));
+const AccessCodesPage = lazy(() => import('./pages/AccessCodesPage'));
+const TelemetryPage = lazy(() => import('./pages/TelemetryPage'));
+const MarketEnginePage = lazy(() => import('./pages/MarketEnginePage'));
+const KnowledgeBasePage = lazy(() => import('./pages/KnowledgeBasePage'));
+const SettingsPage = lazy(() => import('./pages/SettingsPage'));
+const ErrorsPage = lazy(() => import('./pages/ErrorsPage'));
+
+function PageFallback() {
+  return (
+    <div className="space-y-3 p-1" aria-label="Loading page">
+      <div className="h-8 w-56 animate-pulse rounded-lg bg-slate-200/70" />
+      <div className="h-40 w-full animate-pulse rounded-xl bg-slate-200/50" />
+      <div className="h-64 w-full animate-pulse rounded-xl bg-slate-200/40" />
+    </div>
+  );
+}
+
+const lazyPage = (Page) => (
+  <Suspense fallback={<PageFallback />}>
+    <Page />
+  </Suspense>
+);
 
 function RequireAuth({ children }) {
   const token = getAuthToken();
@@ -50,14 +71,14 @@ export default function App() {
               </RequireAuth>
             }
           >
-            <Route index element={<OverviewPage />} />
-            <Route path="candidates" element={<CandidatesCRMPage />} />
-            <Route path="access-codes" element={<AccessCodesPage />} />
-            <Route path="telemetry" element={<TelemetryPage />} />
-            <Route path="market-engine" element={<MarketEnginePage />} />
-            <Route path="knowledge-base" element={<KnowledgeBasePage />} />
-            <Route path="errors" element={<ErrorsPage />} />
-            <Route path="settings" element={<SettingsPage />} />
+            <Route index element={lazyPage(OverviewPage)} />
+            <Route path="candidates" element={lazyPage(CandidatesCRMPage)} />
+            <Route path="access-codes" element={lazyPage(AccessCodesPage)} />
+            <Route path="telemetry" element={lazyPage(TelemetryPage)} />
+            <Route path="market-engine" element={lazyPage(MarketEnginePage)} />
+            <Route path="knowledge-base" element={lazyPage(KnowledgeBasePage)} />
+            <Route path="errors" element={lazyPage(ErrorsPage)} />
+            <Route path="settings" element={lazyPage(SettingsPage)} />
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
