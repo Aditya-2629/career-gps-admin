@@ -578,8 +578,8 @@ export default function CandidateDossierDrawer({ lead, onClose, onUpdated }) {
                     </span>
                   </Badge>
                   {shipGate.present && shipGate.blocked && (
-                    <Badge tone="rose" className="gap-1">
-                      Ship-gate blocked
+                    <Badge tone="amber" className="gap-1">
+                      Needs review — delivery allowed
                     </Badge>
                   )}
                   {v2?.needsAdminReview === true && (
@@ -941,13 +941,13 @@ function ProfileTab({
         <div className="rounded-lg border border-[#E2E8F0] p-3.5">
           <div className="text-[11px] text-slate-500">Bottleneck Phase</div>
           <div className="mt-1 text-sm font-semibold text-rose-600">
-            {merged.bottleneckPhase || '—'}
+            {merged.bottleneckPhase || v2?.diagnosis?.bottleneck?.phase || v2?.diagnosis?.summary || 'Not recorded'}
           </div>
         </div>
         <div className="rounded-lg border border-[#E2E8F0] p-3.5">
           <div className="text-[11px] text-slate-500">ATS Keyword Match</div>
           <div className="font-mono-num mt-1 text-xl font-semibold text-[#0F172A]">
-            {merged.atsMatchPct != null ? `${merged.atsMatchPct}%` : '—'}
+            {(merged.atsMatchPct ?? v2?.keyword_alignment?.marketMatchPct) != null ? `${merged.atsMatchPct ?? v2?.keyword_alignment?.marketMatchPct}%` : 'Not recorded'}
           </div>
         </div>
         <div className="rounded-lg border border-[#E2E8F0] p-3.5">
@@ -1434,7 +1434,7 @@ function ReportTab({
         <div className="rounded-lg border border-[#E2E8F0] p-3.5">
           <div className="text-[11px] text-slate-500">ATS Keyword Match</div>
           <div className="font-mono-num mt-1 text-xl font-semibold text-[#0F172A]">
-            {merged.atsMatchPct != null ? `${merged.atsMatchPct}%` : '—'}
+            {(merged.atsMatchPct ?? v2?.keyword_alignment?.marketMatchPct) != null ? `${merged.atsMatchPct ?? v2?.keyword_alignment?.marketMatchPct}%` : 'Not recorded'}
           </div>
         </div>
         <div className="rounded-lg border border-[#E2E8F0] p-3.5">
@@ -1446,7 +1446,7 @@ function ReportTab({
         <div className="rounded-lg border border-[#E2E8F0] p-3.5">
           <div className="text-[11px] text-slate-500">Bottleneck Phase</div>
           <div className="mt-1 text-sm font-semibold text-rose-600">
-            {merged.bottleneckPhase || '—'}
+            {merged.bottleneckPhase || v2?.diagnosis?.bottleneck?.phase || v2?.diagnosis?.summary || 'Not recorded'}
           </div>
         </div>
       </div>
@@ -1779,13 +1779,10 @@ function UpdatedResumeSection({ merged, updatedJson, originalJson, downloading, 
       <li key={bIdx} className="space-y-1 text-xs leading-relaxed text-slate-700">
         <div className="flex items-start gap-2">
           <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[#15803D]" />
-          <span>{text}</span>
+          <span>{(() => { let parts=[text]; metrics.forEach((m)=>{ const mm=String(m); parts=parts.flatMap((part)=>{ if(typeof part!=='string') return [part]; const i=part.toLowerCase().indexOf(mm.toLowerCase()); return i<0?[part]:[part.slice(0,i),<mark key={mm} className="rounded bg-amber-100 px-0.5 text-amber-900">{part.slice(i,i+mm.length)}</mark>,part.slice(i+mm.length)]; }); }); return parts; })()}</span>
         </div>
         {(metrics.length > 0 || keywords.length > 0) && (
           <div className="ml-3.5 flex flex-wrap gap-1.5">
-            {metrics.map((m, mIdx) => (
-              <Badge key={`m-${mIdx}`} tone="amber">+{String(m)}</Badge>
-            ))}
             {keywords.map((kw, kIdx) => (
               <Badge key={`k-${kIdx}`} tone="emerald">+{String(kw)}</Badge>
             ))}
@@ -2006,10 +2003,10 @@ function UpdatedResumeSection({ merged, updatedJson, originalJson, downloading, 
                     {education.map((edu, idx) => (
                       <div key={idx} className="text-xs">
                         <div className="font-semibold text-[#0F172A]">
-                          {edu.degree || edu.program || edu.title || 'Degree'}
+                          {edu.degree || edu.program || edu.title || edu.name || edu.institution || ''}
                         </div>
                         <div className="text-slate-600">
-                          {[edu.institution || edu.school || edu.university, edu.graduationYear || edu.year || edu.dates]
+                          {[edu.institution || edu.school || edu.university || edu.college, edu.field || edu.major, edu.graduationYear || edu.year || edu.dates || edu.date, edu.location]
                             .filter(Boolean)
                             .join(' · ')}
                         </div>
