@@ -87,6 +87,24 @@ export function bottleneckText(...sources) {
   return '';
 }
 
+/* Clamp a 0-100 score/pct (chief-critic fix 28 Dec: atsMatchPct(150)
+ * rendered "150%", atsMatchPct(-5) "-5%", LinkedIn "150/100").
+ * Ratio shapes are handled by normalizePct below, not here. */
+export function clampScore100(v) {
+  const n = toFiniteNumber(v);
+  if (n === null) return null;
+  return Math.min(100, Math.max(0, n));
+}
+/* Pct value -> 0-100 integer. A value strictly between 0 and 1 is a
+ * ratio (0.72 -> 72), never 1%. Exactly 1 stays 1 in a pct-shaped
+ * field; a rate-shaped field (matchRate) passes ratioField=true so
+ * 1 -> 100 there. Out-of-range clamps to 0-100. */
+function normalizePct(n, ratioField = false) {
+  if (n === null) return null;
+  const pct = (n > 0 && n < 1) || (ratioField && n === 1) ? n * 100 : n;
+  return Math.round(Math.min(100, Math.max(0, pct)));
+}
+
 /* ATS / keyword match % from any shape: number, "72%", {value:72},
  * keyword_alignment object, or computed proven/(proven+missing).
  * Null stays null -> UI shows honest "Not recorded", never invented. */
@@ -94,12 +112,15 @@ export function atsMatchPct(...sources) {
   for (const src of sources) {
     if (src === null || src === undefined || src === '') continue;
     const direct = toFiniteNumber(src);
-    if (direct !== null) return Math.round(direct);
+    if (direct !== null) return normalizePct(direct);
     if (isObj(src)) {
       const ka = isObj(src.keyword_alignment) ? src.keyword_alignment
         : isObj(src.keywordAlignment) ? src.keywordAlignment : src;
-      const pct = toFiniteNumber(ka.marketMatchPct ?? ka.matchPercent ?? ka.atsMatchPct ?? ka.matchRate ?? ka.coveragePct ?? ka.pct ?? null);
-      if (pct !== null) return Math.round(pct);
+      const pctField = ka.marketMatchPct ?? ka.matchPercent ?? ka.atsMatchPct ?? ka.coveragePct ?? ka.pct ?? null;
+      const pct = toFiniteNumber(pctField);
+      if (pct !== null) return normalizePct(pct);
+      const rate = toFiniteNumber(ka.matchRate ?? null);
+      if (rate !== null) return normalizePct(rate, true);
       const proven = skillNames(ka.matchedInExperience || ka.provenInExperience || ka.proven || ka.matchedKeywords || ka.matchedSkills || ka.matched);
       const missing = skillNames(ka.missingFromResume || ka.missingKeywords || ka.missingHardSkills || ka.missing);
       if (proven.length + missing.length > 0) return Math.round((proven.length / (proven.length + missing.length)) * 100);
@@ -314,7 +335,8 @@ export function keywordAlignmentDisplay(alignment) {
 
 export function linkedinDisplay(linkedin) {
   const li = isObj(linkedin) ? linkedin : {};
-  const score = toFiniteNumber(li.score ?? null);
+  const rawScore = clampScore100(li.score ?? null);
+  const score = rawScore === null ? null : Math.round(rawScore);
   const dataAvailable =
     typeof li.dataAvailable === 'boolean' ? li.dataAvailable : null;
   const headline = textOf(li.recommendedHeadline || '');

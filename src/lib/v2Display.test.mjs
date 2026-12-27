@@ -1,5 +1,5 @@
 // Overnight Team A tod-phod 28 Dec 2026, zero paid. Run: node src/lib/v2Display.test.mjs
-import { displayText, displayNumber, bottleneckText, atsMatchPct, diagnosisDisplay, keywordAlignmentDisplay, listRowV2Badges, scoreBreakdownRows } from './v2Display.js';
+import { displayText, displayNumber, bottleneckText, atsMatchPct, diagnosisDisplay, keywordAlignmentDisplay, listRowV2Badges, scoreBreakdownRows, linkedinDisplay, clampScore100 } from './v2Display.js';
 let pass=0,total=0; const ok=(n,c)=>{total++; if(c)pass++; else console.log('FAIL',n)};
 const phase={id:2,shortName:'ATS',name:'ATS Screening',stage:2,source:'funnel'};
 ok('bottleneck object name', bottleneckText(phase)==='ATS Screening');
@@ -25,5 +25,18 @@ ok('badge delivery allowed', badges[0].label.includes('delivery allowed'));
 ok('tooltip delivery allowed', badges[0].title.includes('delivery allowed') && !/blocked/i.test(badges[0].title));
 const rows=scoreBreakdownRows([{label:{name:'Resume'},score:{value:8},max:10}]);
 ok('score breakdown object label/score', rows[0].label==='Resume' && rows[0].display==='8/10');
+// Chief-critic fix 28 Dec: ATS clamp 0-100 + ratio, LinkedIn clamp.
+ok('ats clamp high 150->100', atsMatchPct(150)===100);
+ok('ats clamp low -5->0', atsMatchPct(-5)===0);
+ok('ats ratio 0.72->72 not 1', atsMatchPct(0.72)===72);
+ok('ats pct field ratio 0.72->72', atsMatchPct({marketMatchPct:0.72})===72);
+ok('ats matchRate ratio 1->100', atsMatchPct({matchRate:1})===100);
+ok('ats pct exactly 1 stays 1', atsMatchPct({marketMatchPct:1})===1);
+ok('ats normal 64 kept', atsMatchPct(64)===64);
+ok('linkedin clamp 150->100/100', linkedinDisplay({score:150}).scoreDisplay==='100/100' && linkedinDisplay({score:150}).score===100);
+ok('linkedin clamp -5->0/100', linkedinDisplay({score:-5}).scoreDisplay==='0/100');
+ok('linkedin normal kept', linkedinDisplay({score:72}).scoreDisplay==='72/100');
+ok('linkedin null honest', linkedinDisplay({score:null}).score===null);
+ok('clampScore100 null honest', clampScore100(null)===null && clampScore100(150)===100);
 console.log(`${pass}/${total} = ${Math.round(pass/total*100)}% pass (referent ${total} checks)`);
 if(pass!==total)process.exit(1);
