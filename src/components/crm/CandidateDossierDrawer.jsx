@@ -1817,6 +1817,11 @@ function UpdatedResumeSection({ merged, updatedJson, originalJson, downloading, 
         </Button>
       </div>
 
+      {upd.sendReadyVerdict && (
+        <div className={`rounded-lg border px-4 py-3 text-xs font-semibold ${upd.sendReadyVerdict.sendReady ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-amber-200 bg-amber-50 text-amber-800'}`}>
+          {upd.sendReadyVerdict.label} · Rewrites {upd.sendReadyVerdict.rewritesApplied}/{upd.sendReadyVerdict.rewritesTotal} ({upd.sendReadyVerdict.rewritesPct}%) · Suggested metrics {upd.sendReadyVerdict.suggestedMetrics}
+        </div>
+      )}
       {!hasContent ? (
         <div className="rounded-lg border border-dashed border-[#E2E8F0] bg-white p-8 text-center text-xs text-slate-500">
           Updated resume preview is not available yet for this candidate.
@@ -1837,6 +1842,12 @@ function UpdatedResumeSection({ merged, updatedJson, originalJson, downloading, 
                 {(cand.email || merged.email) && <span>{cand.email || merged.email}</span>}
                 {(cand.phone || merged.phone) && <span>{cand.phone || merged.phone}</span>}
                 {(cand.location || merged.location) && <span>{cand.location || merged.location}</span>}
+                {(cand.linkedin || merged.linkedinUrl) && (
+                  <a href={cand.linkedin || merged.linkedinUrl} target="_blank" rel="noreferrer" className="text-[#15803D] hover:underline">LinkedIn</a>
+                )}
+                {cand.github && (
+                  <a href={cand.github} target="_blank" rel="noreferrer" className="text-[#15803D] hover:underline">GitHub</a>
+                )}
               </div>
             </div>
           )}
