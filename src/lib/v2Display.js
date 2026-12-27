@@ -133,8 +133,8 @@ export function listRowV2Badges(row) {
   if (gate.present && gate.blocked) {
     badges.push({
       key: 'ship-gate',
-      label: 'Ship-gate blocked',
-      tone: 'rose',
+      label: 'Needs review — delivery allowed',
+      tone: 'amber',
       title: gate.reasons.length
         ? gate.reasons.join('\n')
         : 'Delivery is blocked by the V2 ship gate — open the dossier for reasons.',

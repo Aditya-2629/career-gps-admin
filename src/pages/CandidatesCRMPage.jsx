@@ -51,6 +51,15 @@ const KanbanBoard = lazy(() => import('../components/crm/KanbanBoard'));
 import { useCostMode, CostModeToggle, COST_MODES, runCostForMode } from '../lib/costMode';
 import { useFxRate } from '../lib/fxRate';
 
+
+const displayText = (v) => {
+  if (v == null) return '';
+  if (typeof v === 'string' || typeof v === 'number') return String(v);
+  if (Array.isArray(v)) return v.map(displayText).filter(Boolean).join(', ');
+  if (typeof v === 'object') return displayText(v.phase ?? v.label ?? v.name ?? v.title ?? v.stage ?? v.value ?? '');
+  return '';
+};
+
 const SMART_PRESETS = [
   { id: 'all', label: 'All Leads' },
   { id: 'needs_unlock', label: 'Needs Unlock' },
@@ -144,8 +153,10 @@ export default function CandidatesCRMPage() {
       const rows = (res?.leads || res?.data || (Array.isArray(res) ? res : [])).map(
         (l) => ({
           ...l,
-          name: l.candidateName || l.name || l.fullName,
+          name: displayText(l.candidateName || l.name || l.fullName),
           overallScore: l.overallScore ?? l.atsScore ?? l.resumeScore ?? 0,
+          bottleneckPhase: displayText(l.bottleneckPhase ?? l.bottleneck?.phase ?? l.v2?.diagnosis?.bottleneck?.phase),
+          targetRole: displayText(l.targetRole || l.role), role: displayText(l.role || l.targetRole),
           isUnlocked: Boolean(l.reportUnlocked || l.isUnlocked || l.unlocked),
           callBooked: Boolean(l.callBooked || l.leadStage === 'scheduled'),
         })

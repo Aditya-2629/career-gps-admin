@@ -1,4 +1,4 @@
-import React, { Suspense, lazy } from 'react';
+import React, { Suspense, lazy, Component } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { getAuthToken } from './lib/api';
 import AdminShell from './components/layout/AdminShell';
@@ -18,6 +18,23 @@ const KnowledgeBasePage = lazy(() => import('./pages/KnowledgeBasePage'));
 const SettingsPage = lazy(() => import('./pages/SettingsPage'));
 const ErrorsPage = lazy(() => import('./pages/ErrorsPage'));
 
+
+class PageErrorBoundary extends Component {
+  constructor(props){super(props);this.state={error:null};}
+  static getDerivedStateFromError(error){return {error};}
+  componentDidCatch(error){console.error('[Admin page crash]',error);}
+  render(){
+    if(this.state.error){
+      return (<div className="rounded-xl border border-amber-200 bg-amber-50 p-6 text-slate-800">
+        <h2 className="font-semibold">This page could not load</h2>
+        <p className="mt-1 text-sm">Your data is safe. Please retry.</p>
+        <button className="mt-4 rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white" onClick={()=>this.setState({error:null})}>Retry</button>
+      </div>);
+    }
+    return this.props.children;
+  }
+}
+
 function PageFallback() {
   return (
     <div className="space-y-3 p-1" aria-label="Loading page">
@@ -29,9 +46,7 @@ function PageFallback() {
 }
 
 const lazyPage = (Page) => (
-  <Suspense fallback={<PageFallback />}>
-    <Page />
-  </Suspense>
+  <PageErrorBoundary><Suspense fallback={<PageFallback />}><Page /></Suspense></PageErrorBoundary>
 );
 
 function RequireAuth({ children }) {
