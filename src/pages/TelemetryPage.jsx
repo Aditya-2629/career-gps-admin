@@ -211,9 +211,18 @@ export default function TelemetryPage() {
   );
 
   const realOrAvgUsd = Number(stats?.avgOpenrouterCostPerLeadUsd ?? 0);
-  const realTotalAvgUsd = Number(
-    stats?.avgTotalCostPerLeadUsd ?? stats?.avgCostPerLeadUsd ?? 0
+  const apifyUnknownCostCalls = Number(stats?.apifyUnknownCostCalls ?? 0);
+  const totalWithApifyEstimateUsd = Number(
+    stats?.avgTotalWithApifyEstimateUsd ?? 0
   );
+  // All-cost average: actuals only, unless some scrapes never returned
+  // an Apify charge — then the estimate-carrying figure, labelled.
+  const realTotalAvgUsd =
+    apifyUnknownCostCalls > 0 && totalWithApifyEstimateUsd > 0
+      ? totalWithApifyEstimateUsd
+      : Number(stats?.avgTotalCostPerLeadUsd ?? stats?.avgCostPerLeadUsd ?? 0);
+  const allCostAvgEstimated =
+    apifyUnknownCostCalls > 0 && totalWithApifyEstimateUsd > 0;
 
   // Live model estimation based on core pipeline tasks
   const modelEstOrUsd = useMemo(() => {
@@ -339,7 +348,7 @@ export default function TelemetryPage() {
                   <span>
                     {isOrOnly
                       ? 'OpenRouter Balance & Runway'
-                      : 'Complete Balance & Runway (inc. Apify)'}
+                      : 'All-Cost Balance & Runway (incl. Apify)'}
                   </span>
                   <InfoTooltip
                     label="Runway"
@@ -366,9 +375,15 @@ export default function TelemetryPage() {
                   (!isOrOnly && realTotalAvgUsd > 0)))
                   ? 'Logged DB Avg / Candidate'
                   : 'Est. Cost / Candidate'}{' '}
-                ({isOrOnly ? 'OR Only' : 'Complete'}):{' '}
+                ({isOrOnly ? 'OpenRouter only' : 'All cost'}):{' '}
+                {!isOrOnly && (allCostAvgEstimated || hasDraftModelChanges || !(realTotalAvgUsd > 0))
+                  ? '~'
+                  : ''}
                 {formatUsd(estCostPerCandidateUsd, 4)} (
                 {formatInr(estCostPerCandidateUsd, 2)})
+                {!isOrOnly && allCostAvgEstimated
+                  ? ' · incl. Apify estimate (actual not returned for some scrapes)'
+                  : ''}
               </div>
               <div className="mt-3 border-t border-slate-100 pt-2.5">
                 <div className="flex items-center justify-between text-[11px] text-slate-600">

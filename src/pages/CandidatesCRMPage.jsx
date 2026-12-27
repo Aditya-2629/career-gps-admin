@@ -48,7 +48,7 @@ const CandidateDossierDrawer = lazy(() => import('../components/crm/CandidateDos
 import AccessSourceBadge, { getAccessSourceInfo } from '../components/crm/AccessSourceBadge';
 import { listRowV2Badges, latestAttemptDisplay } from '../lib/v2Display';
 const KanbanBoard = lazy(() => import('../components/crm/KanbanBoard'));
-import { useCostMode, CostModeToggle, COST_MODES } from '../lib/costMode';
+import { useCostMode, CostModeToggle, COST_MODES, runCostForMode } from '../lib/costMode';
 import { useFxRate } from '../lib/fxRate';
 
 const SMART_PRESETS = [
@@ -674,25 +674,24 @@ export default function CandidatesCRMPage() {
       },
       {
         id: 'runCost',
-        accessorFn: (r) => {
-          const total = Number(r.aiCostUsd ?? r.runCostUsd ?? r.costUsd ?? 0);
-          if (isOrOnly) {
-            return Number(
-              r.openrouterCostUsd ??
-                r.orCostUsd ??
-                (r.costBreakdown?.apify != null
-                  ? Math.max(0, total - Number(r.costBreakdown.apify))
-                  : total)
-            );
-          }
-          return total;
-        },
-        header: () => (isOrOnly ? 'Run Cost (OR)' : 'Run Cost (All)'),
-        cell: ({ getValue }) => {
+        accessorFn: (r) => runCostForMode(r, isOrOnly).usd,
+        header: () =>
+          isOrOnly ? 'Run Cost (OpenRouter only)' : 'Run Cost (All cost)',
+        cell: ({ row, getValue }) => {
           const usd = getValue();
+          const { estimated } = runCostForMode(row.original, isOrOnly);
           return (
-            <span className="font-mono-num text-[11px] text-slate-600">
+            <span
+              className="font-mono-num text-[11px] text-slate-600"
+              title={
+                estimated
+                  ? 'Includes an Apify estimate — the actual scrape charge was not returned for this run'
+                  : undefined
+              }
+            >
+              {estimated ? '~' : ''}
               {formatCostUsd(usd)} / {formatCostInr(usd)}
+              {estimated ? ' (est.)' : ''}
             </span>
           );
         },

@@ -5,7 +5,10 @@ import { formatUsd, formatInr } from '../../lib/format';
 
 export const DEFAULT_GATEWAY_MODEL = 'google/gemini-2.5-flash-lite';
 
-// Calibrated token + reasoning baselines matching real OpenRouter billing (~$0.022–$0.028 / ₹2.00–₹2.60 per report)
+// Token baselines for the model-switcher ESTIMATE only. Real recorded
+// OpenRouter cost is ~₹0.88/candidate, ~₹1.25 with LinkedIn (27 Dec 2026);
+// wherever a recorded DB average exists it wins over this estimate, and
+// the old ~₹2/report figure (scrape cost folded in) was wrong.
 export const PIPELINE_TASKS = [
   { key: 'resumeAudit', label: 'Resume Audit', avgIn: 16000, avgOut: 7500, isCore: true },
   { key: 'linkedin', label: 'LinkedIn', avgIn: 14000, avgOut: 6500, isCore: true },

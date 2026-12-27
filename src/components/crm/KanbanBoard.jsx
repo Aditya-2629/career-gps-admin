@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { motion } from 'framer-motion';
 import { Eye, Unlock, ExternalLink, GripVertical } from 'lucide-react';
 import { Badge } from '../ui/Primitives';
-import { useCostMode, COST_MODES } from '../../lib/costMode';
+import { useCostMode, COST_MODES, runCostForMode } from '../../lib/costMode';
 import { listRowV2Badges, latestAttemptDisplay } from '../../lib/v2Display';
 import {
   formatInr,
@@ -132,23 +132,12 @@ export default function KanbanBoard({
                       : null;
                   const v2Badges = listRowV2Badges(row);
                   const latestAttempt = latestAttemptDisplay(row);
-                  // Same cost-mode rule as the table's Run Cost column:
-                  // OR-only mode strips the Apify share; Complete shows total.
-                  const totalCostUsd = Number(
-                    row.aiCostUsd ?? row.runCostUsd ?? row.costUsd ?? 0
-                  );
-                  const costUsd = isOrOnly
-                    ? Number(
-                        row.openrouterCostUsd ??
-                          row.orCostUsd ??
-                          (row.costBreakdown?.apify != null
-                            ? Math.max(
-                                0,
-                                totalCostUsd - Number(row.costBreakdown.apify)
-                              )
-                            : totalCostUsd)
-                      )
-                    : totalCostUsd;
+                  // Same shared cost-mode rule as the table's Run Cost
+                  // column (runCostForMode): OpenRouter-only strips the
+                  // Apify share; All cost adds actual Apify, or a marked
+                  // estimate where the actual charge was never returned.
+                  const { usd: costUsd, estimated: costEstimated } =
+                    runCostForMode(row, isOrOnly);
                   const unlocked = Boolean(
                     row.isUnlocked ||
                       row.reportUnlocked ||
@@ -222,7 +211,7 @@ export default function KanbanBoard({
 
                       <div className="mt-2.5 flex items-center justify-between border-t border-slate-100 pt-2">
                         <span className="font-mono-num text-[11px] text-slate-500">
-                          {formatCostUsd(costUsd)} / {formatCostInr(costUsd)}
+                          {costEstimated ? '~' : ''}{formatCostUsd(costUsd)} / {formatCostInr(costUsd)}{costEstimated ? ' (est.)' : ''}
                         </span>
 
                         <div className="flex items-center gap-1">

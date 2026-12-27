@@ -39,7 +39,13 @@ import DeliveryModal from './DeliveryModal';
 import V2DossierSection from './V2DossierSection';
 import { normalizeShipGate, linkedinDisplay, prepDocSourceLabel, latestAttemptDisplay } from '../../lib/v2Display';
 import AccessSourceBadge from './AccessSourceBadge';
-import { useCostMode, CostModeToggle, COST_MODES } from '../../lib/costMode';
+import {
+  useCostMode,
+  CostModeToggle,
+  COST_MODES,
+  apifyShareOf,
+  APIFY_ESTIMATED_COST_PER_SCRAPE_USD,
+} from '../../lib/costMode';
 import { downloadQuestionnairePdf } from '../../lib/exportQuestionnairePdf';
 
 const TABS = [
@@ -323,15 +329,21 @@ export default function CandidateDossierDrawer({ lead, onClose, onUpdated }) {
       dossier?.costs?.total ??
       0
   ) || 0;
-  const apifyCost = Number(
-    asStageCost(stageEntry(costBreakdown, ['apify', 'scraper'])).cost
-  ) || 0;
+  // Apify share: actual returned charge vs unknown (never returned).
+  // All-cost adds the flat estimate for unknown scrapes, marked "~";
+  // OpenRouter-only (default) never includes Apify at all.
+  const apifyShare = apifyShareOf(costBreakdown);
+  const apifyCost = apifyShare.actualUsd;
+  const apifyEstimateUsd =
+    apifyShare.unknownCalls * APIFY_ESTIMATED_COST_PER_SCRAPE_USD;
+  const apifyEstimated = apifyEstimateUsd > 0;
   const orCost = Number(
     merged.openrouterCostUsd ??
       merged.orCostUsd ??
       Math.max(0, totalUsd - apifyCost)
   ) || 0;
-  const displayedTotal = isOrOnly ? orCost : totalUsd;
+  const displayedTotal = isOrOnly ? orCost : totalUsd + apifyEstimateUsd;
+  const displayedEstimated = !isOrOnly && apifyEstimated;
   const costStages = Array.isArray(costBreakdown)
     ? costBreakdown.map((s, i) => {
         const rawName = String(s?.stage || s?.purpose || s?.name || `stage_${i + 1}`);
@@ -576,7 +588,9 @@ export default function CandidateDossierDrawer({ lead, onClose, onUpdated }) {
                   <AccessSourceBadge lead={merged} showBatchSubtext />
                   <Badge tone="neutral">
                     <span className="font-mono-num">
-                      AI Cost ({isOrOnly ? 'OR' : 'All'}): {formatCostUsd(displayedTotal)} /{' '}
+                      AI Cost ({isOrOnly ? 'OpenRouter only' : 'All cost'}):{' '}
+                      {displayedEstimated ? '~' : ''}
+                      {formatCostUsd(displayedTotal)} /{' '}
                       {formatCostInr(displayedTotal)}
                     </span>
                   </Badge>
@@ -734,6 +748,8 @@ export default function CandidateDossierDrawer({ lead, onClose, onUpdated }) {
                     totalUsd={totalUsd}
                     orCost={orCost}
                     apifyCost={apifyCost}
+                    apifyEstimateUsd={apifyEstimateUsd}
+                    displayedEstimated={displayedEstimated}
                     costStages={costStages}
                     totalTokens={totalTokens}
                     hasBreakdown={Boolean(costBreakdown)}
@@ -2036,9 +2052,11 @@ function UpdatedResumeSection({ merged, updatedJson, originalJson, downloading, 
 function CostTab({
   isOrOnly,
   displayedTotal,
+  displayedEstimated,
   totalUsd,
   orCost,
   apifyCost,
+  apifyEstimateUsd,
   costStages,
   totalTokens,
   hasBreakdown,
@@ -2049,7 +2067,9 @@ function CostTab({
   const orStagesSum = costStages
     .filter((st) => st.key !== 'apify')
     .reduce((s, st) => s + (Number(st.cost) || 0), 0);
-  const shownSum = isOrOnly ? orStagesSum : stagesSum;
+  const shownSum = isOrOnly
+    ? orStagesSum
+    : stagesSum + (apifyEstimateUsd || 0);
   const hasAnyCost = displayedTotal > 0 || stagesSum > 0;
 
   return (
@@ -2064,9 +2084,11 @@ function CostTab({
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <div className="rounded-lg border border-[#E2E8F0] p-3.5">
           <div className="text-[11px] text-slate-500">
-            Run Total ({isOrOnly ? 'OR' : 'All'})
+            Run Total ({isOrOnly ? 'OpenRouter only' : 'All cost'})
+            {displayedEstimated ? ' — incl. Apify estimate' : ''}
           </div>
           <div className="font-mono-num mt-1 text-lg font-semibold text-[#0F172A]">
+            {displayedEstimated ? '~' : ''}
             {formatCostUsd(displayedTotal)}
           </div>
           <div className="font-mono-num text-[11px] text-slate-500">
@@ -2081,11 +2103,21 @@ function CostTab({
           <div className="font-mono-num text-[11px] text-slate-500">{formatCostInr(orCost)}</div>
         </div>
         <div className="rounded-lg border border-[#E2E8F0] p-3.5">
-          <div className="text-[11px] text-slate-500">Apify Cost</div>
-          <div className="font-mono-num mt-1 text-lg font-semibold text-[#0F172A]">
-            {formatCostUsd(apifyCost)}
+          <div className="text-[11px] text-slate-500">
+            {apifyEstimateUsd > 0
+              ? 'Apify Cost (estimate — actual not returned)'
+              : 'Apify Cost (actual)'}
           </div>
-          <div className="font-mono-num text-[11px] text-slate-500">{formatCostInr(apifyCost)}</div>
+          <div className="font-mono-num mt-1 text-lg font-semibold text-[#0F172A]">
+            {apifyEstimateUsd > 0 ? '~' : ''}
+            {formatCostUsd(apifyCost + (apifyEstimateUsd || 0))}
+          </div>
+          <div className="font-mono-num text-[11px] text-slate-500">
+            {formatCostInr(apifyCost + (apifyEstimateUsd || 0))}
+            {apifyEstimateUsd > 0 && apifyCost > 0
+              ? ` · actual ${formatCostUsd(apifyCost)} + estimate`
+              : ''}
+          </div>
         </div>
         <div className="rounded-lg border border-[#E2E8F0] p-3.5">
           <div className="text-[11px] text-slate-500">Total Tokens</div>
@@ -2121,9 +2153,14 @@ function CostTab({
                   <tr key={st.key} className={excluded ? 'text-slate-400' : ''}>
                     <td className="px-3.5 py-2.5 font-medium text-[#0F172A]">
                       {st.label}
+                      {st.key === 'apify' && apifyEstimateUsd > 0 && (
+                        <span className="ml-2 text-[11px] font-normal text-amber-600">
+                          estimate — actual charge not returned
+                        </span>
+                      )}
                       {excluded && (
                         <span className="ml-2 text-[11px] font-normal text-slate-400">
-                          excluded in OR mode
+                          excluded in OpenRouter-only mode
                         </span>
                       )}
                       {!st.present && (
@@ -2139,16 +2176,21 @@ function CostTab({
                       {st.tokens != null ? formatNumber(st.tokens) : '—'}
                     </td>
                     <td className="font-mono-num px-3.5 py-2.5 text-right">
-                      {formatCostUsd(st.cost)}
+                      {st.key === 'apify' && apifyEstimateUsd > 0 ? '~' : ''}
+                      {formatCostUsd(
+                        st.cost + (st.key === 'apify' ? apifyEstimateUsd || 0 : 0)
+                      )}
                     </td>
                     <td className="font-mono-num px-3.5 py-2.5 text-right">
-                      {formatCostInr(st.cost)}
+                      {formatCostInr(
+                        st.cost + (st.key === 'apify' ? apifyEstimateUsd || 0 : 0)
+                      )}
                     </td>
                   </tr>
                 );
               })}
               <tr className="bg-[#F8FAFC] font-semibold text-[#0F172A]">
-                <td className="px-3.5 py-2.5">Stages sum ({isOrOnly ? 'OR' : 'All'})</td>
+                <td className="px-3.5 py-2.5">Stages sum ({isOrOnly ? 'OpenRouter only' : 'All cost'})</td>
                 <td className="font-mono-num px-3.5 py-2.5 text-right">
                   {costStages.some((st) => st.calls != null)
                     ? formatNumber(costStages.reduce((sum, st) => sum + (st.calls || 0), 0))
@@ -2165,7 +2207,10 @@ function CostTab({
                 </td>
               </tr>
               <tr className="font-semibold text-[#0F172A]">
-                <td className="px-3.5 py-2.5">Run total (as returned)</td>
+                <td className="px-3.5 py-2.5">
+                  Run total ({isOrOnly ? 'OpenRouter only' : 'All cost'}
+                  {displayedEstimated ? ', incl. Apify estimate' : ''})
+                </td>
                 <td className="px-3.5 py-2.5 text-right">—</td>
                 <td className="px-3.5 py-2.5 text-right">—</td>
                 <td className="font-mono-num px-3.5 py-2.5 text-right">

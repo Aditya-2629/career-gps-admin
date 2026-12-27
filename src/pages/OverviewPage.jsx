@@ -298,9 +298,18 @@ export default function OverviewPage() {
   );
   const dbTodayUsd = Number(stats?.todayLlmSpendUsd ?? 0);
   const quotaTotalUsd = Number(llmQuotas?.summary?.totalSpendUsd ?? 0);
+  // Backend field is todayOpenrouterSpendUsd (the old todayOrSpendUsd
+  // read never matched, so OpenRouter-only "today" silently showed the
+  // all-provider total and the toggle changed nothing here).
+  const dbTodayOrUsd = Number(stats?.todayOpenrouterSpendUsd ?? 0);
+  const todayApifyUnknownCalls = Number(stats?.todayApifyUnknownCostCalls ?? 0);
+  const todaySpendEstimated =
+    !isOrOnly && (todayApifyUnknownCalls > 0 || dbTodayUsd <= 0);
   const todaySpendUsd = isOrOnly
-    ? (orDailyUsd > 0 ? orDailyUsd : (stats?.todayOrSpendUsd ?? dbTodayUsd))
-    : (dbTodayUsd > 0 ? dbTodayUsd : (orDailyUsd + ((todayRow.completedReports ?? completedCount) * APIFY_COST_PER_LEAD)));
+    ? (orDailyUsd > 0 ? orDailyUsd : dbTodayOrUsd)
+    : (dbTodayUsd > 0
+        ? dbTodayUsd + todayApifyUnknownCalls * APIFY_COST_PER_LEAD
+        : (orDailyUsd + ((todayRow.completedReports ?? completedCount) * APIFY_COST_PER_LEAD)));
 
   const remainingUsd =
     orBalance?.limitRemaining ??
@@ -325,6 +334,19 @@ export default function OverviewPage() {
       stats?.avgCostPerLeadUsd ??
       0
   );
+  // All-cost average where scrapes with no returned Apify charge carry
+  // the flat estimate. Used (and labelled) only when such rows exist;
+  // otherwise the all-cost average is actuals only.
+  const apifyUnknownCostCalls = Number(stats?.apifyUnknownCostCalls ?? 0);
+  const totalWithApifyEstimateUsd = Number(
+    stats?.avgTotalWithApifyEstimateUsd ?? 0
+  );
+  const allCostAvgUsd =
+    apifyUnknownCostCalls > 0 && totalWithApifyEstimateUsd > 0
+      ? totalWithApifyEstimateUsd
+      : realTotalAvgUsd;
+  const allCostAvgEstimated =
+    apifyUnknownCostCalls > 0 && totalWithApifyEstimateUsd > 0;
 
   const modelEstOrUsd = useMemo(() => {
     return computePipelineUnitCost({
@@ -337,10 +359,14 @@ export default function OverviewPage() {
 
   const modelEstCompleteUsd = modelEstOrUsd + APIFY_COST_PER_LEAD;
 
-  const isRealAvg = isOrOnly ? realOrAvgUsd > 0 : realTotalAvgUsd > 0;
+  const isRealAvg = isOrOnly ? realOrAvgUsd > 0 : allCostAvgUsd > 0;
   const effectiveUnitCost = isOrOnly
     ? (realOrAvgUsd > 0 ? realOrAvgUsd : modelEstOrUsd)
-    : (realTotalAvgUsd > 0 ? realTotalAvgUsd : modelEstCompleteUsd);
+    : (allCostAvgUsd > 0 ? allCostAvgUsd : modelEstCompleteUsd);
+  // True when the shown per-candidate figure contains an Apify estimate
+  // (unknown actual charges, or the model-based fallback) — label it.
+  const unitCostEstimated =
+    !isOrOnly && (allCostAvgEstimated || !(allCostAvgUsd > 0));
 
   const avgCostPerLeadUsd = effectiveUnitCost;
   const estRunwayCandidates =
@@ -633,16 +659,20 @@ export default function OverviewPage() {
         />
         <KpiItem
           loading={loading}
-          label="True Avg Cost / Candidate"
-          tooltip="Per-candidate AI cost excluding one-time Market JD scrape cost."
+          label={
+            isOrOnly
+              ? 'Avg Cost / Candidate (OpenRouter only)'
+              : 'Avg Cost / Candidate (All cost)'
+          }
+          tooltip="Per-candidate AI cost excluding one-time Market JD scrape cost. OpenRouter only is the default; All cost adds Apify scraping (actual charge where returned, marked estimate where not)."
           numericValue={effectiveUnitCost}
-          prefix="$"
+          prefix={unitCostEstimated ? '~$' : '$'}
           decimals={3}
-          value={formatUsd(effectiveUnitCost, 3)}
+          value={`${unitCostEstimated ? '~' : ''}${formatUsd(effectiveUnitCost, 3)}`}
           subtext={
             marketScrapeCostUsd > 0
-              ? `${formatInr(effectiveUnitCost, 2)}/lead · Scrape: ${formatUsd(marketScrapeCostUsd, 3)}`
-              : `${formatInr(effectiveUnitCost, 2)}/lead · Today: ${formatUsd(todaySpendUsd, 3)}`
+              ? `${formatInr(effectiveUnitCost, 2)}/lead${unitCostEstimated ? ' (incl. Apify estimate)' : ''} · Scrape: ${formatUsd(marketScrapeCostUsd, 3)}`
+              : `${formatInr(effectiveUnitCost, 2)}/lead${unitCostEstimated ? ' (incl. Apify estimate)' : ''} · Today: ${todaySpendEstimated ? '~' : ''}${formatUsd(todaySpendUsd, 3)}`
           }
           icon={Coins}
           toneClass="text-[#15803D]"
@@ -658,14 +688,14 @@ export default function OverviewPage() {
               <span className="text-xs font-semibold text-[#0F172A]">
                 {isOrOnly
                   ? 'OpenRouter Credit Runway'
-                  : 'Complete Credit Runway (inc. Apify)'}
+                  : 'All-Cost Credit Runway (incl. Apify)'}
               </span>
               <InfoTooltip
                 label="Credit Runway"
                 text={
                   isOrOnly
                     ? 'Candidates left on current OpenRouter balance, at OpenRouter-only cost / lead.'
-                    : 'Candidates left on current balance, at complete cost / lead (OpenRouter + Apify).'
+                    : 'Candidates left on current balance, at all-in cost / lead (OpenRouter + Apify; Apify is an estimate where its actual charge was not returned).'
                 }
               />
             </div>
