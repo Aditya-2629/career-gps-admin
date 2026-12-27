@@ -17,6 +17,7 @@ import {
   User,
 } from 'lucide-react';
 import { api } from '../../lib/api';
+import { displayText } from '../../lib/v2Display';
 
 const QUICK_ACTIONS = [
   { id: 'overview', label: 'Overview', to: '/', icon: Activity },
@@ -171,10 +172,10 @@ export default function CommandPalette({ open, onClose, onRefresh }) {
                           <User className="h-3.5 w-3.5 shrink-0 text-[#15803D]" />
                           <div className="min-w-0">
                             <div className="truncate font-medium text-[#0F172A]">
-                              {l.candidateName || l.name || 'Unnamed'}
+                              {displayText(l.candidateName || l.name) || 'Unnamed'}
                             </div>
                             <div className="truncate text-[11px] text-slate-500">
-                              {l.targetRole || l.email || ''}
+                              {displayText(l.targetRole || l.email)}
                             </div>
                           </div>
                         </div>

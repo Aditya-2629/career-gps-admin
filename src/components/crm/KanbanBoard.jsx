@@ -3,7 +3,7 @@ import { motion } from 'framer-motion';
 import { Eye, Unlock, ExternalLink, GripVertical } from 'lucide-react';
 import { Badge } from '../ui/Primitives';
 import { useCostMode, COST_MODES, runCostForMode } from '../../lib/costMode';
-import { listRowV2Badges, latestAttemptDisplay } from '../../lib/v2Display';
+import { listRowV2Badges, latestAttemptDisplay, displayText, displayNumber, bottleneckText } from '../../lib/v2Display';
 import {
   formatInr,
   formatUsd,
@@ -124,12 +124,7 @@ export default function KanbanBoard({
               ) : (
                 items.map((row, cardIdx) => {
                   const id = row._id || row.id || `card-${cardIdx}`;
-                  const rawScore =
-                    row.overallScore ?? row.score ?? row.atsScore ?? null;
-                  const score =
-                    rawScore !== null && Number.isFinite(Number(rawScore))
-                      ? Number(rawScore)
-                      : null;
+                  const score = displayNumber(row.overallScore ?? row.score ?? row.atsScore ?? null);
                   const v2Badges = listRowV2Badges(row);
                   const latestAttempt = latestAttemptDisplay(row);
                   // Same shared cost-mode rule as the table's Run Cost
@@ -144,7 +139,7 @@ export default function KanbanBoard({
                       row.unlocked ||
                       row.accessStatus === 'unlocked'
                   );
-                  const phone = row.phone || row.whatsapp;
+                  const phone = displayText(row.phone || row.whatsapp);
                   const wa = normalizeWhatsAppUrl(phone);
 
                   return (
@@ -169,10 +164,10 @@ export default function KanbanBoard({
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
                           <div className="truncate text-xs font-semibold text-[#0F172A]">
-                            {row.name || row.candidateName || 'Unnamed'}
+                            {displayText(row.name || row.candidateName) || 'Unnamed'}
                           </div>
                           <div className="truncate text-[11px] text-slate-500">
-                            {row.targetRole || row.role || '—'}
+                            {displayText(row.targetRole || row.role) || '—'}
                           </div>
                         </div>
                         <GripVertical className="h-3.5 w-3.5 shrink-0 text-slate-300 group-hover:text-slate-500" />
@@ -186,8 +181,8 @@ export default function KanbanBoard({
                             <span className="font-mono-num">{score}/100</span>
                           </Badge>
                         )}
-                        {row.bottleneckPhase && (
-                          <Badge tone="amber">{row.bottleneckPhase}</Badge>
+                        {bottleneckText(row.bottleneckPhase, row.bottleneck, row.primaryBottleneck) && (
+                          <Badge tone="amber">{bottleneckText(row.bottleneckPhase, row.bottleneck, row.primaryBottleneck)}</Badge>
                         )}
                         {v2Badges.map((b) => (
                           <Badge key={b.key} tone={b.tone}>

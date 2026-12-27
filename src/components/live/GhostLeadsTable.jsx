@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Surface, Badge, Button, EmptyState, Skeleton } from '../ui/Primitives';
 import { formatRelativeTime, normalizeWhatsAppUrl } from '../../lib/format';
 import { api, triggerBlobDownload } from '../../lib/api';
+import { displayText } from '../../lib/v2Display';
 import {
   UserX,
   ExternalLink,
@@ -137,13 +138,13 @@ export default function GhostLeadsTable({
             <tbody className="divide-y divide-[#E2E8F0]">
               {rows.map((row, idx) => {
                 const id = row.sessionId || row._id || idx;
-                const name = row.name || row.fullName || 'Anonymous Visitor';
-                const email = row.email || '—';
-                const phone = row.phone || row.whatsapp || '';
+                const name = displayText(row.name || row.fullName) || 'Anonymous Visitor';
+                const email = displayText(row.email) || '—';
+                const phone = displayText(row.phone || row.whatsapp);
                 const waUrl = normalizeWhatsAppUrl(phone);
                 const step =
-                  row.lastStep || row.currentStep || row.step || 'Unknown';
-                const device = row.device || row.viewport || 'Desktop';
+                  displayText(row.lastStep || row.currentStep || row.step) || 'Unknown';
+                const device = displayText(row.device || row.viewport) || 'Desktop';
                 const isMobile = /mobile|android|iphone/i.test(String(device));
 
                 return (
@@ -178,12 +179,12 @@ export default function GhostLeadsTable({
                       <Badge tone="amber">{step}</Badge>
                       {row.currentPhase ? (
                         <div className="mt-1 text-[11px] text-slate-500">
-                          Phase: {row.currentPhase}
+                          Phase: {displayText(row.currentPhase)}
                         </div>
                       ) : null}
                     </td>
                     <td className="px-4 py-2.5 text-slate-600">
-                      {row.targetRole || row.role || '—'}
+                      {displayText(row.targetRole || row.role) || '—'}
                     </td>
                     <td className="px-4 py-2.5">
                       <span className="inline-flex items-center gap-1.5 text-slate-600">

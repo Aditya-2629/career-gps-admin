@@ -23,16 +23,18 @@ import {
   shipGateFromError,
   prepDisplay,
   prepDocSourceLabel,
+  displayText,
+  displayNumber,
 } from '../../lib/v2Display';
 import { useToast } from '../ui/ToastProvider';
 
 export default function DeliveryModal({ candidate, onClose, onDelivered }) {
   const toast = useToast();
-  const name = candidate?.name || candidate?.fullName || 'Candidate';
-  const email = candidate?.email || '';
-  const phone = candidate?.phone || candidate?.whatsapp || '';
-  const targetRole = candidate?.targetRole || candidate?.role || 'your target role';
-  const score = candidate?.overallScore ?? candidate?.score ?? candidate?.atsScore ?? null;
+  const name = displayText(candidate?.candidateName || candidate?.name || candidate?.fullName) || 'Candidate';
+  const email = displayText(candidate?.email);
+  const phone = displayText(candidate?.phone || candidate?.whatsapp);
+  const targetRole = displayText(candidate?.targetRole || candidate?.role) || 'your target role';
+  const score = displayNumber(candidate?.overallScore ?? candidate?.score ?? candidate?.atsScore ?? null);
 
   const candidateId = candidate?.userId || candidate?._id || candidate?.id || '';
   const candidateAppBase = getCandidateAppBaseUrl();
@@ -189,12 +191,7 @@ export default function DeliveryModal({ candidate, onClose, onDelivered }) {
       setError('Select at least one channel: Email or WhatsApp.');
       return;
     }
-    if (shipGateBlocked && !overrideShipGate) {
-      setError(
-        'Ship-gate is blocked. Review the reasons and tick the explicit override to send anyway.'
-      );
-      return;
-    }
+    /* Quality flag only — delivery allowed, send is never blocked here. */
     setError('');
     setSuccess('');
     setSending(true);
@@ -230,7 +227,7 @@ export default function DeliveryModal({ candidate, onClose, onDelivered }) {
         setServerShipGate(gateFromServer);
         setOverrideShipGate(false);
         setError(
-          'Delivery blocked by the ship gate (409). Review the reasons below and tick the explicit override to send anyway.'
+          'Server returned 409. Review the reasons below, then send again — delivery is allowed.'
         );
       } else {
         setError(err.message || 'Failed to trigger delivery.');
@@ -300,24 +297,24 @@ export default function DeliveryModal({ candidate, onClose, onDelivered }) {
           {shipGateBlocked && (
             <div
               role="alert"
-              className="space-y-2 rounded-lg border border-rose-300 bg-rose-50 px-3 py-2.5"
+              className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5"
             >
-              <div className="flex items-center gap-2 text-xs font-semibold text-rose-800">
-                <ShieldAlert className="h-4 w-4 shrink-0 text-rose-600" />
-                Ship-gate BLOCKED — normal send is disabled
+              <div className="flex items-center gap-2 text-xs font-semibold text-amber-800">
+                <ShieldAlert className="h-4 w-4 shrink-0 text-amber-600" />
+                Needs review — delivery allowed
               </div>
               {shipGate.reasons.length > 0 ? (
-                <ul className="list-disc space-y-0.5 pl-9 text-xs text-rose-800">
+                <ul className="list-disc space-y-0.5 pl-9 text-xs text-amber-800">
                   {shipGate.reasons.map((reason, i) => (
                     <li key={i}>{reason}</li>
                   ))}
                 </ul>
               ) : (
-                <p className="pl-6 text-xs text-rose-700">
+                <p className="pl-6 text-xs text-amber-700">
                   No reasons returned — check the V2 Review tab in the dossier.
                 </p>
               )}
-              <label className="flex cursor-pointer items-start gap-2 pl-6 text-xs font-medium text-rose-900">
+              <label className="flex cursor-pointer items-start gap-2 pl-6 text-xs font-medium text-amber-900">
                 <input
                   type="checkbox"
                   checked={overrideShipGate}
@@ -325,8 +322,8 @@ export default function DeliveryModal({ candidate, onClose, onDelivered }) {
                   className="mt-0.5 accent-rose-600"
                 />
                 <span>
-                  I reviewed the block reasons and explicitly override the
-                  ship gate for this delivery.
+                  I reviewed the quality-flag reasons (optional — delivery
+                  is allowed either way).
                 </span>
               </label>
             </div>
@@ -610,22 +607,15 @@ export default function DeliveryModal({ candidate, onClose, onDelivered }) {
               </Button>
               <Button
                 type="submit"
-                variant={shipGateBlocked && overrideShipGate ? 'danger' : 'primary'}
+                variant="primary"
                 disabled={
                   sending ||
                   (!sendEmail && !sendWhatsApp) ||
-                  (!includeReport && !attachDocx && !includePrepDoc) ||
-                  (shipGateBlocked && !overrideShipGate)
+                  (!includeReport && !attachDocx && !includePrepDoc)
                 }
               >
                 <Send className="h-3.5 w-3.5" />
-                {sending
-                  ? 'Sending…'
-                  : shipGateBlocked
-                    ? overrideShipGate
-                      ? 'Override & Send'
-                      : 'Blocked by Ship Gate'
-                    : 'Trigger Delivery'}
+                {sending ? 'Sending…' : 'Trigger Delivery'}
               </Button>
             </div>
           </div>

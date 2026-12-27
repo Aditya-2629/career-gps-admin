@@ -13,9 +13,19 @@ function isObj(v) {
 
 function toFiniteNumber(v) {
   if (v === null || v === undefined || v === '') return null;
-  const n = Number(v);
+  if (typeof v === 'object') {
+    if (Array.isArray(v)) return null;
+    for (const k of ['value','score','pct','percent','percentage','points','count','total','marketMatchPct','matchPercent','atsMatchPct']) {
+      const n = toFiniteNumber(v[k]);
+      if (n !== null) return n;
+    }
+    return null;
+  }
+  const n = Number(String(v).replace(/%$/, '').trim());
   return Number.isFinite(n) ? n : null;
 }
+
+export function displayNumber(v) { return toFiniteNumber(v); }
 
 export function humanizeKey(key) {
   return String(key || '')
@@ -37,15 +47,21 @@ export function textOf(val, fields = []) {
   if (isObj(val)) {
     const keys = [
       ...fields,
+      'name',
+      'shortName',
+      'label',
+      'title',
+      'headline',
+      'phase',
+      'bottleneckPhase',
+      'bottleneck',
+      'stage',
       'text',
       'message',
       'summary',
       'description',
       'detail',
       'value',
-      'label',
-      'name',
-      'title',
     ];
     for (const k of keys) {
       const t = textOf(val[k], fields);
@@ -53,6 +69,43 @@ export function textOf(val, fields = []) {
     }
   }
   return '';
+}
+
+/* Any backend shape -> safe React child text. Objects like
+ * {id,shortName,name,stage,source} or {phase:{...}} must NEVER reach JSX
+ * as a child (React error #31 blank/crash). */
+export function displayText(val, fields = []) {
+  return textOf(val, fields);
+}
+
+export function bottleneckText(...sources) {
+  for (const src of sources) {
+    if (src === null || src === undefined || src === '') continue;
+    const t = textOf(src, ['name','shortName','label','title','phase','bottleneckPhase','bottleneck','primaryBottleneck','headline','stage']);
+    if (t) return t;
+  }
+  return '';
+}
+
+/* ATS / keyword match % from any shape: number, "72%", {value:72},
+ * keyword_alignment object, or computed proven/(proven+missing).
+ * Null stays null -> UI shows honest "Not recorded", never invented. */
+export function atsMatchPct(...sources) {
+  for (const src of sources) {
+    if (src === null || src === undefined || src === '') continue;
+    const direct = toFiniteNumber(src);
+    if (direct !== null) return Math.round(direct);
+    if (isObj(src)) {
+      const ka = isObj(src.keyword_alignment) ? src.keyword_alignment
+        : isObj(src.keywordAlignment) ? src.keywordAlignment : src;
+      const pct = toFiniteNumber(ka.marketMatchPct ?? ka.matchPercent ?? ka.atsMatchPct ?? ka.matchRate ?? ka.coveragePct ?? ka.pct ?? null);
+      if (pct !== null) return Math.round(pct);
+      const proven = skillNames(ka.matchedInExperience || ka.provenInExperience || ka.proven || ka.matchedKeywords || ka.matchedSkills || ka.matched);
+      const missing = skillNames(ka.missingFromResume || ka.missingKeywords || ka.missingHardSkills || ka.missing);
+      if (proven.length + missing.length > 0) return Math.round((proven.length / (proven.length + missing.length)) * 100);
+    }
+  }
+  return null;
 }
 
 /* ---------------- Ship gate ---------------- */
@@ -137,7 +190,7 @@ export function listRowV2Badges(row) {
       tone: 'amber',
       title: gate.reasons.length
         ? gate.reasons.join('\n')
-        : 'Delivery is blocked by the V2 ship gate — open the dossier for reasons.',
+        : 'Needs review — delivery allowed. Open the dossier for the quality-flag reasons.',
     });
   }
   const needsReview =
@@ -182,7 +235,7 @@ export function scoreBreakdownRows(breakdown) {
     breakdown.forEach((item, i) => {
       if (isObj(item)) {
         entries.push([
-          item.label || item.name || item.key || item.phase || `Area ${i + 1}`,
+          textOf(item, ['label','name','key','phase','shortName','title']) || `Area ${i + 1}`,
           item,
         ]);
       } else if (item !== null && item !== undefined) {
@@ -216,7 +269,7 @@ export function scoreBreakdownRows(breakdown) {
     }
     const assessed = score !== null;
     return {
-      label: String(label),
+      label: textOf(label) || 'Area',
       score,
       max,
       assessed,
@@ -245,13 +298,15 @@ function skillNames(list) {
 
 export function keywordAlignmentDisplay(alignment) {
   const a = isObj(alignment) ? alignment : {};
+  const proven = skillNames(a.matchedInExperience || a.provenInExperience || a.proven || a.matchedKeywords || a.matchedSkills || a.matched);
+  const missing = skillNames(a.missingFromResume || a.missingKeywords || a.missingHardSkills || a.missing);
   return {
     present: isObj(alignment),
-    proven: skillNames(a.matchedInExperience),
-    skillsOnly: skillNames(a.skillsOnlyUnverified),
-    missing: skillNames(a.missingFromResume),
+    proven,
+    skillsOnly: skillNames(a.skillsOnlyUnverified || a.skillsOnly),
+    missing,
     skillsWallCount: toFiniteNumber(a.skillsWallCount),
-    marketMatchPct: toFiniteNumber(a.marketMatchPct),
+    marketMatchPct: atsMatchPct(a),
   };
 }
 
@@ -381,12 +436,13 @@ export function diagnosisDisplay(diagnosis) {
     return { present: Boolean(diagnosis.trim()), bottleneck: diagnosis.trim(), summary: '' };
   }
   if (!isObj(diagnosis)) return { present: false, bottleneck: '', summary: '' };
-  const bottleneck = textOf(
-    diagnosis.bottleneck ||
-      diagnosis.primaryBottleneck ||
-      diagnosis.bottleneckPhase ||
-      diagnosis.mainBottleneck ||
-      ''
+  const bottleneck = bottleneckText(
+    diagnosis.bottleneck,
+    diagnosis.primaryBottleneck,
+    diagnosis.bottleneckPhase,
+    diagnosis.mainBottleneck,
+    diagnosis.phase,
+    diagnosis
   );
   const summary = textOf(
     diagnosis.summary || diagnosis.diagnosis || diagnosis.detail || ''
@@ -484,7 +540,7 @@ export function attemptRows(attempts) {
     .map((a) => ({
       attemptedAt: formatIstTimestamp(a.attemptedAt),
       reportGeneratedAt: formatIstTimestamp(a.reportGeneratedAt),
-      status: a.status ? humanizeKey(a.status) : '',
+      status: a.status ? humanizeKey(textOf(a.status)) : '',
       sortMs: attemptTimeMs(a),
     }))
     .sort((x, y) => (x.sortMs ?? Infinity) - (y.sortMs ?? Infinity))
@@ -507,7 +563,7 @@ export function latestAttemptDisplay(source) {
       count: attempts.length,
       attemptedAt: formatIstTimestamp(latest.attemptedAt),
       reportGeneratedAt: formatIstTimestamp(latest.reportGeneratedAt),
-      status: latest.status ? humanizeKey(latest.status) : '',
+      status: latest.status ? humanizeKey(textOf(latest.status)) : '',
     };
   }
   const created = formatIstTimestamp(source.createdAt);

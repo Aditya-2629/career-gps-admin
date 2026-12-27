@@ -51,6 +51,7 @@ import {
   APIFY_COST_PER_LEAD,
 } from '../lib/costMode';
 import { useFxRate } from '../lib/fxRate';
+import { displayText, displayNumber, bottleneckText } from '../lib/v2Display';
 
 function KpiItem({
   label,
@@ -486,22 +487,24 @@ export default function OverviewPage() {
     overview?.bottleneckPhases ||
     null;
 
-  const hasPhaseData =
-    rawPhaseCounts &&
-    typeof rawPhaseCounts === 'object' &&
-    Object.values(rawPhaseCounts).some((v) => Number(v) > 0);
-
-  const bottleneckSplit = hasPhaseData
-    ? Object.entries(rawPhaseCounts).map(([name, val]) => ({
-        name: name.charAt(0).toUpperCase() + name.slice(1),
-        value: Number(val ?? 0),
-      }))
-    : leadStats?.stages
-      ? Object.entries(leadStats.stages).map(([name, val]) => ({
-          name: name.charAt(0).toUpperCase() + name.slice(1),
-          value: Number(val ?? 0),
-        }))
-      : [];
+  const phaseEntries = (src) => {
+    if (Array.isArray(src)) {
+      return src.map((e) => ({
+        name: bottleneckText(e?.phase, e?.bottleneck, e?.name, e?.label, e) || 'Not recorded',
+        value: displayNumber(e?.count ?? e?.value ?? e?.total) ?? 0,
+      })).filter((e) => e.value > 0);
+    }
+    if (src && typeof src === 'object') {
+      return Object.entries(src).map(([name, val]) => ({
+        name: bottleneckText(name) || displayText(name) || 'Not recorded',
+        value: displayNumber(val) ?? 0,
+      })).filter((e) => e.value > 0);
+    }
+    return [];
+  };
+  const phaseSplit = phaseEntries(rawPhaseCounts);
+  const hasPhaseData = phaseSplit.length > 0;
+  const bottleneckSplit = hasPhaseData ? phaseSplit : phaseEntries(leadStats?.stages);
 
   const bottleneckTitle = hasPhaseData
     ? 'Candidate Bottleneck Phase'
@@ -513,12 +516,12 @@ export default function OverviewPage() {
   const ghostLeads = (overview?.abandonedLeads || []).map((s) => ({
     _id: s.sessionId,
     sessionId: s.sessionId,
-    name: s.abandonedDraft?.name || 'Anonymous Visitor',
-    email: s.abandonedDraft?.email || '',
-    phone: s.abandonedDraft?.phone || '',
-    targetRole: s.abandonedDraft?.targetRole || '',
-    lastStep: s.dropOffStepLabel || s.currentStep || s.currentPhase || 'Unknown',
-    currentPhase: s.currentPhase || '',
+    name: displayText(s.abandonedDraft?.name) || 'Anonymous Visitor',
+    email: displayText(s.abandonedDraft?.email),
+    phone: displayText(s.abandonedDraft?.phone),
+    targetRole: displayText(s.abandonedDraft?.targetRole),
+    lastStep: displayText(s.dropOffStepLabel || s.currentStep || s.currentPhase) || 'Unknown',
+    currentPhase: bottleneckText(s.currentPhase, s.phase),
     maxStepReached: s.maxStepReached,
     device: s.device || 'desktop',
     lastActiveAt: s.lastHeartbeatAt,

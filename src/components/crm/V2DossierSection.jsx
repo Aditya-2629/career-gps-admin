@@ -63,20 +63,20 @@ export default function V2DossierSection({ v2, attempts, fallbackSource }) {
         (gate.blocked ? (
           <div
             role="alert"
-            className="rounded-lg border border-rose-300 bg-rose-50 px-4 py-3"
+            className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3"
           >
-            <div className="flex items-center gap-2 text-xs font-semibold text-rose-800">
-              <ShieldAlert className="h-4 w-4 shrink-0 text-rose-600" />
-              Ship-gate BLOCKED — delivery needs an explicit admin override
+            <div className="flex items-center gap-2 text-xs font-semibold text-amber-800">
+              <ShieldAlert className="h-4 w-4 shrink-0 text-amber-600" />
+              Needs review — delivery allowed
             </div>
             {gate.reasons.length > 0 ? (
-              <ul className="mt-1.5 list-disc space-y-0.5 pl-9 text-xs text-rose-800">
+              <ul className="mt-1.5 list-disc space-y-0.5 pl-9 text-xs text-amber-800">
                 {gate.reasons.map((reason, i) => (
                   <li key={i}>{reason}</li>
                 ))}
               </ul>
             ) : (
-              <p className="mt-1 pl-6 text-xs text-rose-700">
+              <p className="mt-1 pl-6 text-xs text-amber-700">
                 No reasons returned by the backend.
               </p>
             )}
@@ -95,7 +95,7 @@ export default function V2DossierSection({ v2, attempts, fallbackSource }) {
         <div className="rounded-lg border border-[#E2E8F0] p-3.5">
           <div className="text-[11px] text-slate-500">Admin Triage</div>
           <div className="mt-1 text-sm font-semibold text-[#0F172A]">
-            {triage.present ? triage.label || '—' : 'Not returned'}
+            {triage.present ? triage.label || 'Not recorded' : 'Not recorded'}
           </div>
           {triage.detail && (
             <p className="mt-1 text-[11px] leading-relaxed text-slate-500">
@@ -118,7 +118,7 @@ export default function V2DossierSection({ v2, attempts, fallbackSource }) {
         <div className="rounded-lg border border-[#E2E8F0] p-3.5">
           <div className="text-[11px] text-slate-500">Diagnosis Bottleneck</div>
           <div className="mt-1 text-sm font-semibold text-rose-600">
-            {diagnosis.bottleneck || 'Not returned'}
+            {diagnosis.bottleneck || 'Not recorded'}
           </div>
           {diagnosis.summary && (
             <p className="mt-1 text-[11px] leading-relaxed text-slate-500">
@@ -238,7 +238,7 @@ export default function V2DossierSection({ v2, attempts, fallbackSource }) {
               <span className="font-mono-num">
                 Market match:{' '}
                 {keywords.marketMatchPct === null
-                  ? '—'
+                  ? 'Not recorded'
                   : `${keywords.marketMatchPct}%`}
               </span>
             </Badge>

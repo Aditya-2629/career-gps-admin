@@ -46,19 +46,13 @@ import {
 /* PERF: drawer pulls the PDF/DOCX chain; load it on first candidate click, not with the CRM table. */
 const CandidateDossierDrawer = lazy(() => import('../components/crm/CandidateDossierDrawer'));
 import AccessSourceBadge, { getAccessSourceInfo } from '../components/crm/AccessSourceBadge';
-import { listRowV2Badges, latestAttemptDisplay } from '../lib/v2Display';
+import { listRowV2Badges, latestAttemptDisplay, displayText as v2DisplayText, displayNumber, bottleneckText, atsMatchPct } from '../lib/v2Display';
 const KanbanBoard = lazy(() => import('../components/crm/KanbanBoard'));
 import { useCostMode, CostModeToggle, COST_MODES, runCostForMode } from '../lib/costMode';
 import { useFxRate } from '../lib/fxRate';
 
 
-const displayText = (v) => {
-  if (v == null) return '';
-  if (typeof v === 'string' || typeof v === 'number') return String(v);
-  if (Array.isArray(v)) return v.map(displayText).filter(Boolean).join(', ');
-  if (typeof v === 'object') return displayText(v.phase ?? v.label ?? v.name ?? v.title ?? v.stage ?? v.value ?? '');
-  return '';
-};
+const displayText = v2DisplayText;
 
 const SMART_PRESETS = [
   { id: 'all', label: 'All Leads' },
@@ -154,8 +148,11 @@ export default function CandidatesCRMPage() {
         (l) => ({
           ...l,
           name: displayText(l.candidateName || l.name || l.fullName),
-          overallScore: l.overallScore ?? l.atsScore ?? l.resumeScore ?? 0,
-          bottleneckPhase: displayText(l.bottleneckPhase ?? l.bottleneck?.phase ?? l.v2?.diagnosis?.bottleneck?.phase),
+          email: displayText(l.email), phone: displayText(l.phone || l.whatsapp),
+          yoe: displayText(l.yoe),
+          overallScore: displayNumber(l.overallScore ?? l.atsScore ?? l.resumeScore) ?? 0,
+          atsMatchPct: atsMatchPct(l.atsMatchPct, l.v2?.keyword_alignment, l.keywordAlignment),
+          bottleneckPhase: bottleneckText(l.bottleneckPhase, l.bottleneck, l.primaryBottleneck, l.detectedPhase, l.v2?.diagnosis?.bottleneck, l.v2?.diagnosis),
           targetRole: displayText(l.targetRole || l.role), role: displayText(l.role || l.targetRole),
           isUnlocked: Boolean(l.reportUnlocked || l.isUnlocked || l.unlocked),
           callBooked: Boolean(l.callBooked || l.leadStage === 'scheduled'),

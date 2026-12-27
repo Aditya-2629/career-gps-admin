@@ -14,8 +14,8 @@ export function getAccessSourceInfo(lead) {
   );
 
   if (source === 'coupon') {
-    const code = grant?.code || '';
-    const batchLabel = grant?.batchLabel || '';
+    const code = grant?.code && typeof grant.code === 'object' ? (grant.code.code || grant.code.name || '') : (grant?.code || '');
+    const batchLabel = grant?.batchLabel && typeof grant.batchLabel === 'object' ? (grant.batchLabel.label || grant.batchLabel.name || '') : (grant?.batchLabel || '');
     return {
       key: 'coupon',
       label: code ? `Coupon · ${code}` : 'Coupon',
