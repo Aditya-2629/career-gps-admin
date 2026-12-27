@@ -34,6 +34,13 @@ export function getCandidateAppBaseUrl() {
 }
 
 export function getApiBaseUrl() {
+  // Same-origin proxy (27 Dec CORS permanent fix): on the production admin
+  // domain, /api is rewritten by Vercel to the backend (vercel.json), so
+  // there is no cross-origin request and no CORS, even while the backend
+  // restarts during a deploy. Ignore any old absolute URL saved earlier.
+  if (typeof window !== 'undefined' && window.location.hostname.endsWith('.crafture.me')) {
+    return '';
+  }
   const saved = localStorage.getItem(BASE_URL_KEY);
   if (saved && saved.includes('onrender.com')) {
     localStorage.removeItem(BASE_URL_KEY);
