@@ -491,7 +491,9 @@ export default function OverviewPage() {
     email: s.abandonedDraft?.email || '',
     phone: s.abandonedDraft?.phone || '',
     targetRole: s.abandonedDraft?.targetRole || '',
-    lastStep: s.currentStep || s.currentPhase || 'Unknown',
+    lastStep: s.dropOffStepLabel || s.currentStep || s.currentPhase || 'Unknown',
+    currentPhase: s.currentPhase || '',
+    maxStepReached: s.maxStepReached,
     device: s.device || 'desktop',
     lastActiveAt: s.lastHeartbeatAt,
   }));

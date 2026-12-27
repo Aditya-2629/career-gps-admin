@@ -250,12 +250,12 @@ export const api = {
   getAnalyticsOverview: () => request('/api/admin/analytics/overview'),
   getPosthogAnalytics: () => request('/api/admin/analytics/posthog'),
   deleteGhostLead: (sessionId) =>
-    request(`/api/admin/analytics/ghost-leads/${encodeURIComponent(sessionId)}`, {
+    request(`/api/admin/analytics/ghosts/${encodeURIComponent(sessionId)}`, {
       method: 'DELETE',
     }),
   exportGhostLeadsCsv: async () => {
     const { blob, filename } = await request(
-      '/api/admin/analytics/ghost-leads/export.csv',
+      '/api/admin/analytics/ghosts/export.csv',
       { responseType: 'blob' }
     );
     triggerBlobDownload(blob, filename || 'ghost-leads.csv');

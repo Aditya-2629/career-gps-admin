@@ -176,6 +176,11 @@ export default function GhostLeadsTable({
                     </td>
                     <td className="px-4 py-2.5">
                       <Badge tone="amber">{step}</Badge>
+                      {row.currentPhase ? (
+                        <div className="mt-1 text-[11px] text-slate-500">
+                          Phase: {row.currentPhase}
+                        </div>
+                      ) : null}
                     </td>
                     <td className="px-4 py-2.5 text-slate-600">
                       {row.targetRole || row.role || '—'}
