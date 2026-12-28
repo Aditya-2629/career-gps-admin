@@ -2,19 +2,21 @@ import React, { useState } from 'react';
 import { motion } from 'framer-motion';
 import { Eye, Unlock, ExternalLink, GripVertical } from 'lucide-react';
 import { Badge } from '../ui/Primitives';
-import { useCostMode, COST_MODES, runCostForMode } from '../../lib/costMode';
-import { listRowV2Badges, latestAttemptDisplay, displayText, displayNumber, bottleneckText } from '../../lib/v2Display';
+import { useCostMode, COST_MODES } from '../../lib/costMode';
 import {
   formatInr,
   formatUsd,
   getScoreTone,
   normalizeWhatsAppUrl,
 } from '../../lib/format';
+import { safeHref } from '../../lib/safeHref'; // Round28 href scheme guard
+import { chartNumber } from '../../lib/chartNumbers'; // Round60 array cost/score fake nahi
+const s64=(v)=>typeof v==='string'?v:''; // Round64 array naam/role/stage asal fake nahi
 
 /* Adaptive cost formatting: a real run cost must never render as ₹0.00
    just because it is smaller than the display precision. */
 function formatCostUsd(v) {
-  const n = Number(v);
+  const n = chartNumber(v);
   if (!Number.isFinite(n) || n <= 0) return '$0.00';
   if (n < 0.0001) {
     return `$${n.toFixed(6).replace(/0+$/, '').replace(/\.$/, '')}`;
@@ -24,7 +26,7 @@ function formatCostUsd(v) {
 }
 
 function formatCostInr(usd) {
-  const n = Number(usd);
+  const n = chartNumber(usd);
   if (!Number.isFinite(n) || n <= 0) return '₹0';
   const s = formatInr(n, n < 0.01 ? 4 : 2);
   if (Number(s.replace(/[^0-9.]/g, '')) === 0) return '₹<0.01';
@@ -41,7 +43,7 @@ const COLUMNS = [
 
 function normalizeStage(row) {
   if (!row || typeof row !== 'object') return 'new';
-  const raw = String(row.leadStage || row.pipelineStage || 'new').toLowerCase();
+  const raw = (typeof row.leadStage === 'string' ? row.leadStage : typeof row.pipelineStage === 'string' ? row.pipelineStage : 'new').toLowerCase();
   if (raw === 'call_booked') return 'scheduled';
   if (raw === 'placed') return 'converted';
   if (COLUMNS.some((c) => c.key === raw)) return raw;
@@ -62,7 +64,7 @@ export default function KanbanBoard({
 
   function handleDragStart(e, leadId) {
     setDraggingId(leadId);
-    e.dataTransfer.setData('text/plain', String(leadId));
+    e.dataTransfer.setData('text/plain', typeof leadId === 'string' ? leadId : ''); // Round80
     e.dataTransfer.effectAllowed = 'move';
   }
 
@@ -72,7 +74,7 @@ export default function KanbanBoard({
     setDraggingId(null);
     setDragOverCol(null);
     if (!id) return;
-    const item = rows.find((l) => String(l._id || l.id) === String(id));
+    const item = rows.find((l) => { const lid = typeof l._id === 'string' ? l._id : (typeof l.id === 'string' ? l.id : ''); return lid !== '' && lid === id; }); // Round79 array _id String match fake move nahi
     if (!item) return;
     // No toast here: the parent toasts only after the API confirms the move.
     // Toasting before the call reported success for moves that then failed.
@@ -124,22 +126,29 @@ export default function KanbanBoard({
               ) : (
                 items.map((row, cardIdx) => {
                   const id = row._id || row.id || `card-${cardIdx}`;
-                  const score = displayNumber(row.overallScore ?? row.score ?? row.atsScore ?? null);
-                  const v2Badges = listRowV2Badges(row);
-                  const latestAttempt = latestAttemptDisplay(row);
-                  // Same shared cost-mode rule as the table's Run Cost
-                  // column (runCostForMode): OpenRouter-only strips the
-                  // Apify share; All cost adds actual Apify, or a marked
-                  // estimate where the actual charge was never returned.
-                  const { usd: costUsd, estimated: costEstimated } =
-                    runCostForMode(row, isOrOnly);
-                  const unlocked = Boolean(
-                    row.isUnlocked ||
-                      row.reportUnlocked ||
-                      row.unlocked ||
-                      row.accessStatus === 'unlocked'
+                  const score = chartNumber(
+                    row.overallScore ?? row.score ?? row.atsScore ?? 0
                   );
-                  const phone = displayText(row.phone || row.whatsapp);
+                  // Same cost-mode rule as the table's Run Cost column:
+                  // OR-only mode strips the Apify share; Complete shows total.
+                  const totalCostUsd = chartNumber(
+                    row.aiCostUsd ?? row.runCostUsd ?? row.costUsd ?? 0
+                  );
+                  const costUsd = isOrOnly
+                    ? chartNumber(
+                        row.openrouterCostUsd ??
+                          row.orCostUsd ??
+                          (row.costBreakdown?.apify != null
+                            ? Math.max(
+                                0,
+                                totalCostUsd - chartNumber(row.costBreakdown.apify)
+                              )
+                            : totalCostUsd)
+                      )
+                    : totalCostUsd;
+                  // Round75: array unlock flag par card unlocked fake tha.
+                  const unlocked = row.isUnlocked === true || row.reportUnlocked === true || row.unlocked === true || row.accessStatus === 'unlocked';
+                  const phone = s64(row.phone) || s64(row.whatsapp);
                   const wa = normalizeWhatsAppUrl(phone);
 
                   return (
@@ -164,49 +173,27 @@ export default function KanbanBoard({
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
                           <div className="truncate text-xs font-semibold text-[#0F172A]">
-                            {displayText(row.name || row.candidateName) || 'Unnamed'}
+                            {s64(row.name) || s64(row.candidateName) || 'Unnamed'}
                           </div>
                           <div className="truncate text-[11px] text-slate-500">
-                            {displayText(row.targetRole || row.role) || '—'}
+                            {s64(row.targetRole) || s64(row.role) || '—'}
                           </div>
                         </div>
                         <GripVertical className="h-3.5 w-3.5 shrink-0 text-slate-300 group-hover:text-slate-500" />
                       </div>
 
                       <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-                        {score === null ? (
-                          <Badge tone="neutral">Not assessed</Badge>
-                        ) : (
-                          <Badge tone={getScoreTone(score)}>
-                            <span className="font-mono-num">{score}/100</span>
-                          </Badge>
+                        <Badge tone={getScoreTone(score)}>
+                          <span className="font-mono-num">{score}/100</span>
+                        </Badge>
+                        {s64(row.bottleneckPhase) && (
+                          <Badge tone="amber">{s64(row.bottleneckPhase)}</Badge>
                         )}
-                        {bottleneckText(row.bottleneckPhase, row.bottleneck, row.primaryBottleneck) && (
-                          <Badge tone="amber">{bottleneckText(row.bottleneckPhase, row.bottleneck, row.primaryBottleneck)}</Badge>
-                        )}
-                        {v2Badges.map((b) => (
-                          <Badge key={b.key} tone={b.tone}>
-                            <span title={b.title}>{b.label}</span>
-                          </Badge>
-                        ))}
                       </div>
-
-                      {latestAttempt && (
-                        <div className="font-mono-num mt-2 text-[10px] leading-snug text-slate-500">
-                          {latestAttempt.isFallback ? 'Created ' : 'Attempt '}
-                          {latestAttempt.attemptedAt}
-                          {!latestAttempt.isFallback && latestAttempt.count > 1
-                            ? ` (${latestAttempt.count} attempts)`
-                            : ''}
-                          {!latestAttempt.isFallback && latestAttempt.reportGeneratedAt
-                            ? ` · Report ${latestAttempt.reportGeneratedAt}`
-                            : ''}
-                        </div>
-                      )}
 
                       <div className="mt-2.5 flex items-center justify-between border-t border-slate-100 pt-2">
                         <span className="font-mono-num text-[11px] text-slate-500">
-                          {costEstimated ? '~' : ''}{formatCostUsd(costUsd)} / {formatCostInr(costUsd)}{costEstimated ? ' (est.)' : ''}
+                          {formatCostUsd(costUsd)} / {formatCostInr(costUsd)}
                         </span>
 
                         <div className="flex items-center gap-1">
@@ -235,7 +222,7 @@ export default function KanbanBoard({
 
                           {wa && (
                             <a
-                              href={wa}
+                              href={safeHref(wa)}
                               target="_blank"
                               rel="noreferrer"
                               onClick={(e) => e.stopPropagation()}

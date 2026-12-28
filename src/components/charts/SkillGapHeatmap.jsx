@@ -11,6 +11,7 @@ import {
 import { Layers } from 'lucide-react';
 import { Surface, EmptyState, Skeleton } from '../ui/Primitives';
 import { formatNumber } from '../../lib/format';
+import { chartNumber } from '../../lib/chartNumbers';
 
 function SkillTooltip({ active, payload }) {
   if (!active || !payload?.length) return null;
@@ -34,33 +35,35 @@ export default function SkillGapHeatmap({
   loading = false,
 }) {
   const [localRole, setLocalRole] = useState('');
-  const activeRole = onRoleChange ? selectedRole : localRole;
+  // Round62: skill/role ['SQL']/['Data Analyst'] array asal skill/role-match fake
+  const s62=(v)=>typeof v==='string'&&v.trim()?v.trim():''
+  const activeRole = s62(onRoleChange ? selectedRole : localRole);
 
   const topSkills = useMemo(() => {
     const raw = Array.isArray(data) ? data : [];
     const filtered = activeRole
       ? raw.filter(
           (item) =>
-            !item.role ||
-            String(item.role).toLowerCase() === activeRole.toLowerCase()
+            item && typeof item==='object' && !Array.isArray(item) &&
+            (!item.role || s62(item.role).toLowerCase() === activeRole.toLowerCase())
         )
       : raw;
 
     return filtered
-      .map((d) => ({
-        skill: d.skill || d.name || d._id || 'Skill',
-        count: Number(d.count ?? d.missingCount ?? d.value ?? 0),
-      }))
-      .filter((d) => d.count > 0)
+      .map((raw) => { const d=raw&&typeof raw==='object'&&!Array.isArray(raw)?raw:{}; return {
+        skill: s62(d.skill) || s62(d.name) || s62(d._id),
+        count: chartNumber(d.count ?? d.missingCount ?? d.value ?? 0),
+      }; })
+      .filter((d) => d.skill && d.count > 0)
       .sort((a, b) => b.count - a.count)
       .slice(0, 12);
   }, [data, activeRole]);
 
   const roleOptions = useMemo(() => {
-    if (roles?.length > 0) return roles;
+    if (Array.isArray(roles) && roles.length > 0) return roles.map(s62).filter(Boolean);
     const set = new Set();
     (Array.isArray(data) ? data : []).forEach((d) => {
-      if (d.role) set.add(d.role);
+      const r=s62(d?.role); if (r) set.add(r);
     });
     return Array.from(set).sort();
   }, [data, roles]);

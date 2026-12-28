@@ -19,12 +19,10 @@ import {
   User,
   Coins,
   ListChecks,
-  ShieldCheck,
-  Eye,
-  RefreshCw,
 } from 'lucide-react';
-import { api, triggerBlobDownload, getCandidateAppBaseUrl } from '../../lib/api';
-import { buildReportUrl, normalizeReportUrl } from '../../lib/reportUrl';
+import { api } from '../../lib/api';
+import { safeHref } from '../../lib/safeHref'; // Round28 candidate-controlled href scheme guard
+import { chartNumber } from '../../lib/chartNumbers'; // Round60 array cost/score fake nahi
 import {
   formatDate,
   formatInr,
@@ -36,20 +34,12 @@ import {
 import { Badge, Button, Skeleton, ErrorBanner } from '../ui/Primitives';
 import { useToast } from '../ui/ToastProvider';
 import DeliveryModal from './DeliveryModal';
-import V2DossierSection from './V2DossierSection';
-import { normalizeShipGate, linkedinDisplay, prepDocSourceLabel, latestAttemptDisplay, displayText, displayNumber, bottleneckText, atsMatchPct } from '../../lib/v2Display';
-import AccessSourceBadge from './AccessSourceBadge';
-import {
-  useCostMode,
-  CostModeToggle,
-  COST_MODES,
-  apifyShareOf,
-  APIFY_ESTIMATED_COST_PER_SCRAPE_USD,
-} from '../../lib/costMode';
+import { useCostMode, CostModeToggle, COST_MODES } from '../../lib/costMode';
 import { downloadQuestionnairePdf } from '../../lib/exportQuestionnairePdf';
 
+// Round63: array naam/email/stage/date String()/React-render se asal fake
+const s63=(v)=>typeof v==='string'?v:'';
 const TABS = [
-  { id: 'v2', label: 'V2 Review', icon: ShieldCheck },
   { id: 'profile', label: 'Profile & Funnel', icon: User },
   { id: 'report', label: 'Report & Resume', icon: FileText },
   { id: 'cost', label: 'AI Cost & Run', icon: Coins },
@@ -59,7 +49,7 @@ const TABS = [
 /* Adaptive cost formatting: a real stage cost must never render as $0.0000
    (or ₹0.00) just because it is smaller than the display precision. */
 function formatCostUsd(v) {
-  const n = Number(v);
+  const n = chartNumber(v);
   if (!Number.isFinite(n) || n <= 0) return '$0.00';
   if (n < 0.0001) {
     const s = n.toFixed(6).replace(/0+$/, '').replace(/\.$/, '');
@@ -70,7 +60,7 @@ function formatCostUsd(v) {
 }
 
 function formatCostInr(usd) {
-  const n = Number(usd);
+  const n = chartNumber(usd);
   if (!Number.isFinite(n) || n <= 0) return '₹0';
   const s = formatInr(n, n < 0.01 ? 4 : 2);
   if (Number(s.replace(/[^0-9.]/g, '')) === 0) return '₹<0.01';
@@ -81,10 +71,7 @@ function renderText(val, fallback = '') {
   if (val === null || val === undefined) return fallback;
   if (typeof val === 'string') return val;
   if (typeof val === 'number' || typeof val === 'boolean') return String(val);
-  if (Array.isArray(val)) {
-    const joined = val.map((v) => renderText(v, '')).filter(Boolean).join('\n');
-    return joined || fallback;
-  }
+  if (Array.isArray(val)) return fallback; // Round60 array text asal nahi
   if (typeof val === 'object') {
     const candidate =
       val.recommended ??
@@ -98,7 +85,11 @@ function renderText(val, fallback = '') {
     if (candidate !== undefined && candidate !== null) {
       return renderText(candidate, fallback);
     }
-    return displayText(val) || fallback;
+    try {
+      return JSON.stringify(val, null, 2);
+    } catch {
+      return fallback;
+    }
   }
   return fallback;
 }
@@ -134,18 +125,6 @@ const COST_STAGES = [
   { key: 'linkedin', label: 'LinkedIn audit', keys: ['linkedin'] },
   { key: 'synthesis', label: 'Synthesis', keys: ['synthesis', 'unifiedSynthesis'] },
   { key: 'actionPlan', label: 'Action plan', keys: ['actionPlan'] },
-  {
-    key: 'marketScrape',
-    label: 'Market Scrape (One-time)',
-    keys: ['marketScrape', 'marketAnalysis', 'MARKET_JD_DYNAMIC_ANALYSIS', 'jdDynamicAnalysis'],
-    optional: true,
-  },
-  {
-    key: 'interviewPrepDoc',
-    label: 'Interview Prep Doc',
-    keys: ['interviewPrepDoc', 'prepDoc', 'INTERVIEW_PREP_DOC'],
-    optional: true,
-  },
   { key: 'apify', label: 'Apify scrape', keys: ['apify', 'scraper'] },
 ];
 
@@ -158,29 +137,28 @@ function stageEntry(cb, keys) {
 }
 
 function asStageCost(v) {
-  if (v === undefined || v === null) return { cost: 0, tokens: null, calls: null, present: false };
+  if (v === undefined || v === null) return { cost: 0, tokens: null, present: false };
   if (typeof v === 'number' || typeof v === 'string') {
-    return { cost: Number(v) || 0, tokens: null, calls: null, present: true };
+    return { cost: chartNumber(v), tokens: null, present: true };
   }
   if (typeof v === 'object') {
-    const prompt = Number(v.promptTokens ?? 0) || 0;
-    const completion = Number(v.completionTokens ?? 0) || 0;
+    const prompt = chartNumber(v.promptTokens);
+    const completion = chartNumber(v.completionTokens);
     const tokens = v.tokens ?? v.totalTokens ?? (prompt + completion || null);
     return {
-      cost: Number(v.costUsd ?? v.cost ?? v.amount ?? 0) || 0,
-      tokens: tokens != null && Number(tokens) > 0 ? Number(tokens) : null,
-      calls: Number(v.callCount ?? v.calls ?? 0) > 0 ? Number(v.callCount ?? v.calls) : null,
+      cost: chartNumber(v.costUsd ?? v.cost ?? v.amount),
+      tokens: tokens != null && chartNumber(tokens) > 0 ? chartNumber(tokens) : null,
       present: true,
     };
   }
-  return { cost: 0, tokens: null, calls: null, present: false };
+  return { cost: 0, tokens: null, present: false };
 }
 
 export default function CandidateDossierDrawer({ lead, onClose, onUpdated }) {
   const leadId = lead?._id || lead?.id;
   const userId = lead?.userId || lead?.user?._id || leadId;
 
-  const [activeTab, setActiveTab] = useState('v2');
+  const [activeTab, setActiveTab] = useState('profile');
   const [dossier, setDossier] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -192,8 +170,6 @@ export default function CandidateDossierDrawer({ lead, onClose, onUpdated }) {
   const [unlocking, setUnlocking] = useState(false);
   const [downloading, setDownloading] = useState('');
   const [showDelivery, setShowDelivery] = useState(false);
-  const [generatingPrepDoc, setGeneratingPrepDoc] = useState(false);
-  const [prepPdfBusy, setPrepPdfBusy] = useState('');
 
   // Bullet override state
   const [editingBulletIdx, setEditingBulletIdx] = useState(null);
@@ -228,16 +204,16 @@ export default function CandidateDossierDrawer({ lead, onClose, onUpdated }) {
       const data = res?.data || res;
       setDossier(data);
       const l = data?.lead || lead || {};
-      setStage(l.leadStage || l.pipelineStage || 'new');
+      setStage(s63(l.leadStage) || s63(l.pipelineStage) || 'new');
       setFollowUpDate(
-        l.followUpDate ? String(l.followUpDate).slice(0, 10) : ''
+        s63(l.followUpDate) ? s63(l.followUpDate).slice(0, 10) : ''
       );
-      setCallNotes(l.leadNotes || l.callNotes || '');
+      setCallNotes(s63(l.leadNotes) || s63(l.callNotes));
       setContactForm({
-        name: displayText(l.candidateName || l.name),
-        email: displayText(l.email),
-        phone: displayText(l.phone || l.whatsapp),
-        targetRole: displayText(l.targetRole || l.role),
+        name: s63(l.candidateName) || s63(l.name),
+        email: s63(l.email),
+        phone: s63(l.phone) || s63(l.whatsapp),
+        targetRole: s63(l.targetRole),
       });
     } catch (err) {
       setError(err.message || 'Failed to load candidate dossier.');
@@ -267,36 +243,14 @@ export default function CandidateDossierDrawer({ lead, onClose, onUpdated }) {
   }, [showDelivery, onClose]);
 
   const merged = { ...lead, ...(dossier?.lead || dossier || {}) };
-  const isUnlocked = Boolean(
-    merged.reportUnlocked ||
-      merged.isUnlocked ||
-      merged.unlocked ||
-      merged.accessStatus === 'unlocked' ||
-      merged.accessLevel === 'full'
-  );
-  const score = displayNumber(merged.overallScore ?? merged.score ?? merged.atsScore ?? null);
-  const v2 = dossier?.v2 || merged?.v2 || lead?.v2 || null;
-  /* Object-shape guard (React #31): bottleneck/phase/ats/scores/name/role
-   * may arrive as objects {id,shortName,name,stage,source} / {phase:{...}}.
-   * Normalize ONCE here so every tab renders strings/numbers only. */
-  merged.name = displayText(merged.candidateName || merged.name || merged.fullName);
-  merged.fullName = displayText(merged.fullName || merged.name);
-  merged.email = displayText(merged.email);
-  merged.phone = displayText(merged.phone || merged.whatsapp);
-  merged.whatsapp = displayText(merged.whatsapp || merged.phone);
-  merged.targetRole = displayText(merged.targetRole || merged.role);
-  merged.role = displayText(merged.role || merged.targetRole);
-  merged.yoe = displayText(merged.yoe);
-  merged.experienceTier = displayText(merged.experienceTier);
-  merged.bottleneckPhase = bottleneckText(
-    merged.bottleneckPhase, merged.bottleneck, merged.primaryBottleneck,
-    merged.detectedPhase, v2?.diagnosis?.bottleneck, v2?.diagnosis?.bottleneckPhase,
-    v2?.diagnosis?.phase, v2?.diagnosis
-  );
-  merged.atsMatchPct = atsMatchPct(merged.atsMatchPct, v2?.keyword_alignment, v2?.keywordAlignment, merged.keywordAlignment, merged.keyword_alignment);
-  const shipGate = normalizeShipGate(v2 || merged);
-  const attempts = dossier?.attempts || merged?.attempts || lead?.attempts || null;
-  const latestAttempt = latestAttemptDisplay({ attempts, ...merged });
+  // Round77: array unlock Boolean() se unlocked fake tha — ===true hi.
+  const isUnlocked =
+    merged.reportUnlocked === true ||
+    merged.isUnlocked === true ||
+    merged.unlocked === true ||
+    merged.accessStatus === 'unlocked' ||
+    merged.accessLevel === 'full';
+  const score = merged.overallScore ?? merged.score ?? merged.atsScore ?? 0;
   const bullets =
     dossier?.bullets ||
     dossier?.bulletTriage ||
@@ -329,11 +283,7 @@ export default function CandidateDossierDrawer({ lead, onClose, onUpdated }) {
   const costBreakdown = costBreakdownRaw && typeof costBreakdownRaw === 'object'
     ? costBreakdownRaw
     : null;
-  // costBreakdownDetail (27 Dec): stage-wise {costUsd,tokens,callCount}.
-  // Na ho to purana numeric breakdown hi chalega (rollback-safe).
-  const costBreakdownDetail =
-    dossier?.costBreakdownDetail || merged.costBreakdownDetail || null;
-  const totalUsd = Number(
+  const totalUsd = chartNumber(
     merged.aiCostUsd ??
       merged.runCostUsd ??
       merged.costUsd ??
@@ -341,52 +291,29 @@ export default function CandidateDossierDrawer({ lead, onClose, onUpdated }) {
       dossier?.costs?.total ??
       0
   ) || 0;
-  // Apify share: actual returned charge vs unknown (never returned).
-  // All-cost adds the flat estimate for unknown scrapes, marked "~";
-  // OpenRouter-only (default) never includes Apify at all.
-  const apifyShare = apifyShareOf(costBreakdown);
-  const apifyCost = apifyShare.actualUsd;
-  const apifyEstimateUsd =
-    apifyShare.unknownCalls * APIFY_ESTIMATED_COST_PER_SCRAPE_USD;
-  const apifyEstimated = apifyEstimateUsd > 0;
-  const orCost = Number(
+  const apifyCost = chartNumber(
+    asStageCost(stageEntry(costBreakdown, ['apify', 'scraper'])).cost
+  ) || 0;
+  const orCost = chartNumber(
     merged.openrouterCostUsd ??
       merged.orCostUsd ??
       Math.max(0, totalUsd - apifyCost)
   ) || 0;
-  const displayedTotal = isOrOnly ? orCost : totalUsd + apifyEstimateUsd;
-  const displayedEstimated = !isOrOnly && apifyEstimated;
+  const displayedTotal = isOrOnly ? orCost : totalUsd;
   const costStages = Array.isArray(costBreakdown)
-    ? costBreakdown.map((s, i) => {
-        const rawName = displayText(s?.stage || s?.purpose || s?.name) || `stage_${i + 1}`;
-        const upper = rawName.toUpperCase();
-        const label =
-          upper === 'MARKET_JD_DYNAMIC_ANALYSIS'
-            ? 'Market Scrape (One-time)'
-            : upper === 'INTERVIEW_PREP_DOC'
-              ? 'Interview Prep Doc'
-              : rawName;
-        const key =
-          upper === 'MARKET_JD_DYNAMIC_ANALYSIS'
-            ? 'marketScrape'
-            : upper === 'INTERVIEW_PREP_DOC'
-              ? 'interviewPrepDoc'
-              : rawName;
-        return {
-          key,
-          label,
-          ...asStageCost(s),
-        };
-      })
+    ? costBreakdown.map((s, i) => ({
+        key: s63(s?.stage) || s63(s?.name) || `stage_${i + 1}`,
+        label: s63(s?.stage) || s63(s?.name) || `Stage ${i + 1}`,
+        ...asStageCost(s),
+      }))
     : COST_STAGES.map((def) => ({
         key: def.key,
         label: def.label,
-        optional: Boolean(def.optional),
-        ...asStageCost(stageEntry(costBreakdownDetail, def.keys) ?? stageEntry(costBreakdown, def.keys)),
-      })).filter((st) => !st.optional || st.present);
+        ...asStageCost(stageEntry(costBreakdown, def.keys)),
+      }));
   const tokenUsage = dossier?.tokenUsage || dossier?.tokens || merged.tokenUsage || null;
   const totalTokens =
-    Number(tokenUsage?.totalTokens ?? tokenUsage?.total ?? 0) ||
+    chartNumber(tokenUsage?.totalTokens ?? tokenUsage?.total) ||
     costStages.reduce((sum, s) => sum + (s.tokens || 0), 0) ||
     null;
 
@@ -408,7 +335,7 @@ export default function CandidateDossierDrawer({ lead, onClose, onUpdated }) {
 
   async function handleToggleCallBooked() {
     try {
-      const current = Boolean(merged?.callBooked ?? merged?.isCallBooked);
+      const current = (merged?.callBooked ?? merged?.isCallBooked) === true; // Round77 array booked fake nahi
       await api.updateLead(leadId, { callBooked: !current });
       await loadDossier();
       onUpdated?.();
@@ -453,81 +380,12 @@ export default function CandidateDossierDrawer({ lead, onClose, onUpdated }) {
     }
   }
 
-  async function handleDownloadPrepDocDirect() {
-    const prepDoc = dossier?.interviewPrepDoc || merged?.interviewPrepDoc || null;
-    const isGenerated = Boolean(prepDoc && prepDoc.status !== 'not_generated');
-    if (!isGenerated) {
-      setGeneratingPrepDoc(true);
-      setError('');
-      try {
-        await api.generateLeadPrepDoc(leadId, false);
-        await loadDossier();
-        onUpdated?.();
-      } catch (err) {
-        const msg = err.message || 'Failed to generate Interview Prep Doc.';
-        setError(msg);
-        toast.error(msg, 'Prep Doc Error');
-        setGeneratingPrepDoc(false);
-        return;
-      } finally {
-        setGeneratingPrepDoc(false);
-      }
-    }
-    await handlePrepDocPdf('download');
-  }
-
   async function handleInputsPdfDownload() {
     try {
       downloadQuestionnairePdf({ ...dossier, lead: merged, questionnaireAnswers });
       toast.success('Candidate Inputs PDF downloaded!', 'PDF Exported');
     } catch (err) {
       setError(err.message || 'Failed to download Inputs PDF.');
-    }
-  }
-
-  async function handleGeneratePrepDoc(force = false) {
-    setGeneratingPrepDoc(true);
-    setError('');
-    try {
-      await api.generateLeadPrepDoc(leadId, force);
-      toast.success(
-        force ? 'Interview Prep Doc regenerated!' : 'Interview Prep Doc generated!',
-        'Prep Doc Ready'
-      );
-      await loadDossier();
-      onUpdated?.();
-    } catch (err) {
-      const msg = err.message || 'Failed to generate Interview Prep Doc.';
-      setError(msg);
-      toast.error(msg, 'Prep Doc Error');
-    } finally {
-      setGeneratingPrepDoc(false);
-    }
-  }
-
-  async function handlePrepDocPdf(mode = 'preview') {
-    setPrepPdfBusy(mode);
-    setError('');
-    try {
-      const blob = await api.fetchLeadPrepDocPdfBlob(leadId);
-      if (mode === 'preview') {
-        const blobUrl = URL.createObjectURL(blob);
-        window.open(blobUrl, '_blank', 'noopener,noreferrer');
-        setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
-      } else {
-        const safeName =
-          String(merged?.name || merged?.fullName || 'Candidate')
-            .replace(/[^a-zA-Z0-9_-]+/g, '_')
-            .replace(/^_+|_+$/g, '') || 'Candidate';
-        triggerBlobDownload(blob, `Interview_Prep_Doc_${safeName}.pdf`);
-        toast.success('Interview Prep Doc PDF downloaded!', 'PDF Downloaded');
-      }
-    } catch (err) {
-      const msg = err.message || 'Failed to load Interview Prep Doc PDF.';
-      setError(msg);
-      toast.error(msg, 'PDF Error');
-    } finally {
-      setPrepPdfBusy('');
     }
   }
 
@@ -553,8 +411,10 @@ export default function CandidateDossierDrawer({ lead, onClose, onUpdated }) {
     }
   }
 
-  const candidateAppBase = getCandidateAppBaseUrl();
-  const reportLink = buildReportUrl(candidateAppBase, userId);
+  const candidateAppBase = (
+    import.meta.env.VITE_CANDIDATE_APP_URL || 'http://localhost:5173'
+  ).replace(/\/+$/, '');
+  const reportLink = `${candidateAppBase}/report?userId=${encodeURIComponent(userId)}`;
 
   return (
     <>
@@ -584,25 +444,20 @@ export default function CandidateDossierDrawer({ lead, onClose, onUpdated }) {
                   <h2 className="text-base font-semibold text-[#0F172A]">
                     {merged.name || merged.fullName || 'Candidate Dossier'}
                   </h2>
-                  <Badge tone={score === null ? 'neutral' : getScoreTone(score)}>
-                    <span className="font-mono-num">
-                      {score === null ? 'Score: not assessed' : `Score: ${score}/100`}
-                    </span>
+                  <Badge tone={getScoreTone(score)}>
+                    <span className="font-mono-num">Score: {score}/100</span>
                   </Badge>
-                  {shipGate.present && shipGate.blocked && (
-                    <Badge tone="amber" className="gap-1">
-                      Needs review — delivery allowed
-                    </Badge>
-                  )}
-                  {v2?.needsAdminReview === true && (
-                    <Badge tone="amber">Needs review</Badge>
-                  )}
-                  <AccessSourceBadge lead={merged} showBatchSubtext />
+                  <Badge tone={isUnlocked ? 'emerald' : 'amber'} className="gap-1 py-0.5">
+                    {isUnlocked ? (
+                      <Unlock className="h-3 w-3 text-emerald-600" />
+                    ) : (
+                      <Lock className="h-3 w-3 text-amber-600" />
+                    )}
+                    <span>{isUnlocked ? 'Full Unlocked' : '50% Teaser'}</span>
+                  </Badge>
                   <Badge tone="neutral">
                     <span className="font-mono-num">
-                      AI Cost ({isOrOnly ? 'OpenRouter only' : 'All cost'}):{' '}
-                      {displayedEstimated ? '~' : ''}
-                      {formatCostUsd(displayedTotal)} /{' '}
+                      AI Cost ({isOrOnly ? 'OR' : 'All'}): {formatCostUsd(displayedTotal)} /{' '}
                       {formatCostInr(displayedTotal)}
                     </span>
                   </Badge>
@@ -615,18 +470,10 @@ export default function CandidateDossierDrawer({ lead, onClose, onUpdated }) {
                   <span>
                     Target: <strong className="text-slate-700">{merged.targetRole || '—'}</strong>
                   </span>
-                  {merged.yoe && (
+                  {merged.yoe != null && (
                     <span className="font-mono-num">{merged.yoe} YOE</span>
                   )}
-                  {latestAttempt && (
-                    <span className="font-mono-num">
-                      {latestAttempt.isFallback
-                        ? `Created ${latestAttempt.attemptedAt}`
-                        : `Last attempt ${latestAttempt.attemptedAt}${
-                            latestAttempt.count > 1 ? ` (${latestAttempt.count} attempts)` : ''
-                          }`}
-                    </span>
-                  )}
+                  <span className="font-mono-num">Created {formatDate(merged.createdAt)}</span>
                 </div>
               </div>
 
@@ -691,10 +538,6 @@ export default function CandidateDossierDrawer({ lead, onClose, onUpdated }) {
               </div>
             ) : (
               <TabErrorBoundary tabKey={`${leadId}-${activeTab}`}>
-                {activeTab === 'v2' && (
-                  <V2DossierSection v2={v2} attempts={attempts} fallbackSource={merged} />
-                )}
-
                 {activeTab === 'profile' && (
                   <ProfileTab
                     merged={merged}
@@ -712,16 +555,8 @@ export default function CandidateDossierDrawer({ lead, onClose, onUpdated }) {
                     loadDossier={loadDossier}
                     onUpdated={onUpdated}
                     onDownloadInputsPdf={handleInputsPdfDownload}
-                    onDownloadPrepDoc={handleDownloadPrepDocDirect}
-                    prepDocBusy={generatingPrepDoc || prepPdfBusy === 'download'}
-                    interviewPrepDoc={dossier?.interviewPrepDoc || merged?.interviewPrepDoc || null}
-                    generatingPrepDoc={generatingPrepDoc}
-                    prepPdfBusy={prepPdfBusy}
-                    onGeneratePrepDoc={handleGeneratePrepDoc}
-                    onPrepDocPdf={handlePrepDocPdf}
                     loading={loading}
                     toast={toast}
-                    v2={v2}
                   />
                 )}
 
@@ -740,8 +575,6 @@ export default function CandidateDossierDrawer({ lead, onClose, onUpdated }) {
                     downloading={downloading}
                     onDocxDownload={handleDocxDownload}
                     onDownloadInputsPdf={handleInputsPdfDownload}
-                    onDownloadPrepDoc={handleDownloadPrepDocDirect}
-                    prepDocBusy={generatingPrepDoc || prepPdfBusy === 'download'}
                     editingBulletIdx={editingBulletIdx}
                     setEditingBulletIdx={setEditingBulletIdx}
                     overrideText={overrideText}
@@ -749,7 +582,6 @@ export default function CandidateDossierDrawer({ lead, onClose, onUpdated }) {
                     savingBullet={savingBullet}
                     onSaveBullet={handleSaveBullet}
                     reportLink={reportLink}
-                    v2={v2}
                   />
                 )}
 
@@ -760,11 +592,9 @@ export default function CandidateDossierDrawer({ lead, onClose, onUpdated }) {
                     totalUsd={totalUsd}
                     orCost={orCost}
                     apifyCost={apifyCost}
-                    apifyEstimateUsd={apifyEstimateUsd}
-                    displayedEstimated={displayedEstimated}
                     costStages={costStages}
                     totalTokens={totalTokens}
-                    hasBreakdown={Boolean(costBreakdown)}
+                    hasBreakdown={Boolean(costBreakdown && typeof costBreakdown === 'object' && !Array.isArray(costBreakdown))} // Round78
                     scoreHistory={dossier?.scoreHistory}
                     userId={userId}
                   />
@@ -807,12 +637,7 @@ export default function CandidateDossierDrawer({ lead, onClose, onUpdated }) {
       <AnimatePresence>
         {showDelivery && (
           <DeliveryModal
-            candidate={{
-              ...merged,
-              v2,
-              interviewPrepDoc:
-                dossier?.interviewPrepDoc || merged?.interviewPrepDoc || null,
-            }}
+            candidate={merged}
             onClose={() => setShowDelivery(false)}
             onDelivered={() => {
               loadDossier();
@@ -842,14 +667,8 @@ function ProfileTab({
   loadDossier,
   onUpdated,
   onDownloadInputsPdf,
-  interviewPrepDoc,
-  generatingPrepDoc,
-  prepPdfBusy,
-  onGeneratePrepDoc,
-  onPrepDocPdf,
   loading,
   toast,
-  v2,
 }) {
   const qa =
     questionnaireAnswers && typeof questionnaireAnswers === 'object'
@@ -866,7 +685,7 @@ function ProfileTab({
 
   const toPills = (val) => {
     if (Array.isArray(val)) {
-      return val.map((v) => displayText(v).trim()).filter(Boolean);
+      return val.filter((v) => typeof v === 'string').map((v) => v.trim()).filter(Boolean);
     }
     if (typeof val === 'string' && val.trim()) {
       return val.split(/[,;\n]+/).map((s) => s.trim()).filter(Boolean);
@@ -874,14 +693,12 @@ function ProfileTab({
     return [];
   };
 
-  const renderVal = (val) => {
-    const text = displayText(val);
-    return text ? (
-      <span className="text-[#0F172A]">{text}</span>
+  const renderVal = (val) =>
+    (typeof val === 'string' || (typeof val === 'number' && Number.isFinite(val))) && String(val).trim() !== '' ? (
+      <span className="text-[#0F172A]">{String(val)}</span>
     ) : (
       <span className="italic text-slate-400">Not provided</span>
     );
-  };
 
   const fullName = pick('fullName', 'name') ?? merged.name ?? merged.fullName;
   const email = pick('email') ?? merged.email;
@@ -891,13 +708,13 @@ function ProfileTab({
   const locationVal = pick('location', 'city', 'country') ?? merged.location;
   const visaVal =
     pick('visaStatus', 'visa', 'workAuth', 'workAuthorization') ?? merged.visaStatus;
-  const rawLinkedin = displayText(
-    pick('linkedinUrl', 'linkedin', 'linkedinProfile') ?? merged.linkedinUrl
-  );
-  const linkedinHref = rawLinkedin
-    ? /^https?:\/\//i.test(String(rawLinkedin))
-      ? String(rawLinkedin)
-      : `https://${rawLinkedin}`
+  const rawLinkedin =
+    pick('linkedinUrl', 'linkedin', 'linkedinProfile') ?? merged.linkedinUrl;
+  // Round28: raw candidate LinkedIn seedha href tha — javascript: scheme
+  // admin origin par click-XSS (token localStorage). safeHref dead-link
+  // '#' de to link hi hide (text bhi nahi, PDF Round26 jaisa).
+  const linkedinHref = s63(rawLinkedin) && safeHref(s63(rawLinkedin)) !== '#'
+    ? safeHref(s63(rawLinkedin))
     : '';
 
   const jdMatchVal = pick('jdMatch', 'jdMatchPct', 'jdMatchPercentage', 'jdAlignment');
@@ -950,130 +767,29 @@ function ProfileTab({
         <div className="rounded-lg border border-[#E2E8F0] p-3.5">
           <div className="text-[11px] text-slate-500">Overall Score</div>
           <div className="font-mono-num mt-1 text-xl font-semibold text-[#0F172A]">
-            {score === null ? 'Not assessed' : `${score}/100`}
+            {score}/100
           </div>
         </div>
         <div className="rounded-lg border border-[#E2E8F0] p-3.5">
           <div className="text-[11px] text-slate-500">Bottleneck Phase</div>
           <div className="mt-1 text-sm font-semibold text-rose-600">
-            {merged.bottleneckPhase || 'Not recorded'}
+            {merged.bottleneckPhase || '—'}
           </div>
         </div>
         <div className="rounded-lg border border-[#E2E8F0] p-3.5">
           <div className="text-[11px] text-slate-500">ATS Keyword Match</div>
           <div className="font-mono-num mt-1 text-xl font-semibold text-[#0F172A]">
-            {merged.atsMatchPct != null ? `${merged.atsMatchPct}%` : 'Not recorded'}
+            {merged.atsMatchPct != null ? `${merged.atsMatchPct}%` : '—'}
           </div>
         </div>
         <div className="rounded-lg border border-[#E2E8F0] p-3.5">
           <div className="text-[11px] text-slate-500">Experience Tier</div>
           <div className="mt-1 text-sm font-semibold text-[#0F172A]">
-            {merged.experienceTier || (merged.yoe ? `${merged.yoe} yrs` : 'Not recorded')}
+            {merged.experienceTier ||
+              (merged.yoe != null ? `${merged.yoe} yrs` : '—')}
           </div>
         </div>
       </div>
-
-      {/* Interview Prep Doc (PDF) */}
-      {(() => {
-        const isGenerated = Boolean(
-          interviewPrepDoc && interviewPrepDoc.status !== 'not_generated'
-        );
-        const highRisk = Number(
-          interviewPrepDoc?.highRiskCount ??
-            interviewPrepDoc?.highRisk ??
-            interviewPrepDoc?.summary?.highRisk ??
-            0
-        );
-        const mediumRisk = Number(
-          interviewPrepDoc?.mediumRiskCount ??
-            interviewPrepDoc?.mediumRisk ??
-            interviewPrepDoc?.summary?.mediumRisk ??
-            0
-        );
-        const prepHours = Number(
-          interviewPrepDoc?.totalPrepHours ??
-            interviewPrepDoc?.prepHours ??
-            interviewPrepDoc?.estimatedHours ??
-            interviewPrepDoc?.summary?.prepHours ??
-            0
-        );
-
-        return (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#E2E8F0] bg-[#F8FAF9] p-4">
-            <div className="space-y-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <ShieldCheck className="h-4 w-4 text-[#15803D]" />
-                <span className="text-xs font-semibold text-[#0F172A]">
-                  Interview Prep Doc (PDF)
-                </span>
-                {isGenerated && (
-                  <Badge tone="emerald">
-                    <span className="font-mono-num">
-                      {highRisk} High Risk · {mediumRisk} Medium · {prepHours} hrs prep
-                    </span>
-                  </Badge>
-                )}
-                {prepDocSourceLabel(interviewPrepDoc, v2) && (
-                  <Badge tone="sky">{prepDocSourceLabel(interviewPrepDoc, v2)}</Badge>
-                )}
-              </div>
-              <p className="text-[11px] text-slate-500">
-                {isGenerated
-                  ? 'Admin-only tailored interview defense & technical prep brief ready to preview or attach.'
-                  : 'Generate a tailored Interview Defense & Prep Doc PDF from this candidate’s resume and gaps.'}
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              {!isGenerated ? (
-                <Button
-                  variant="emerald"
-                  size="sm"
-                  disabled={generatingPrepDoc}
-                  onClick={() => onGeneratePrepDoc?.(false)}
-                >
-                  <ShieldCheck className="h-3.5 w-3.5" />
-                  {generatingPrepDoc ? 'Generating…' : 'Generate Prep Doc'}
-                </Button>
-              ) : (
-                <>
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    disabled={prepPdfBusy === 'preview' || generatingPrepDoc}
-                    onClick={() => onPrepDocPdf?.('preview')}
-                  >
-                    <Eye className="h-3.5 w-3.5 text-[#15803D]" />
-                    {prepPdfBusy === 'preview' ? 'Opening…' : 'Preview PDF'}
-                  </Button>
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    disabled={prepPdfBusy === 'download' || generatingPrepDoc}
-                    onClick={() => onPrepDocPdf?.('download')}
-                  >
-                    <FileDown className="h-3.5 w-3.5 text-[#15803D]" />
-                    {prepPdfBusy === 'download' ? 'Downloading…' : 'Download PDF'}
-                  </Button>
-                  <button
-                    type="button"
-                    disabled={generatingPrepDoc}
-                    onClick={() => onGeneratePrepDoc?.(true)}
-                    title="Regenerate Prep Doc (force)"
-                    className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-[#E2E8F0] bg-white text-slate-500 hover:border-[#15803D] hover:text-[#15803D] disabled:opacity-50"
-                  >
-                    <RefreshCw
-                      className={`h-3.5 w-3.5 ${
-                        generatingPrepDoc ? 'animate-spin' : ''
-                      }`}
-                    />
-                  </button>
-                </>
-              )}
-            </div>
-          </div>
-        );
-      })()}
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         {/* Profile & Work Auth */}
@@ -1099,8 +815,8 @@ function ProfileTab({
               ['Target Role', renderVal(targetRole)],
               [
                 'Experience',
-                displayText(expVal)
-                  ? renderVal(typeof expVal === 'number' ? `${expVal} YOE` : displayText(expVal))
+                (typeof expVal === 'string' || typeof expVal === 'number') && String(expVal).trim() !== ''
+                  ? renderVal(typeof expVal === 'number' ? `${expVal} YOE` : expVal)
                   : renderVal(null),
               ],
               ['Location', renderVal(locationVal)],
@@ -1114,7 +830,7 @@ function ProfileTab({
                     rel="noreferrer"
                     className="inline-flex items-center gap-1 font-medium break-all text-[#15803D] hover:underline"
                   >
-                    <span className="max-w-[220px] truncate">{String(rawLinkedin)}</span>
+                    <span className="max-w-[220px] truncate">{s63(rawLinkedin)}</span>
                     <ExternalLink className="h-3 w-3 shrink-0" />
                   </a>
                 ) : (
@@ -1194,8 +910,8 @@ function ProfileTab({
             <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-1.5">
               <dt className="shrink-0 font-medium text-slate-500">JD Match %</dt>
               <dd className="font-mono-num text-right font-semibold">
-                {displayNumber(jdMatchVal) !== null
-                  ? renderVal(`${displayNumber(jdMatchVal)}%`)
+                {(typeof jdMatchVal === 'string' || typeof jdMatchVal === 'number') && String(jdMatchVal).trim() !== ''
+                  ? renderVal(String(jdMatchVal).includes('%') ? jdMatchVal : `${jdMatchVal}%`)
                   : renderVal(null)}
               </dd>
             </div>
@@ -1242,8 +958,8 @@ function ProfileTab({
                   {item.label}
                 </div>
                 <div className="font-mono-num mt-1 text-sm font-semibold">
-                  {displayText(item.val) ? (
-                    <span className="text-[#0F172A]">{displayText(item.val)}</span>
+                  {(typeof item.val === 'string' || typeof item.val === 'number') && String(item.val).trim() !== '' ? (
+                    <span className="text-[#0F172A]">{String(item.val)}</span>
                   ) : (
                     <span className="text-[11px] font-normal italic text-slate-400">Not provided</span>
                   )}
@@ -1298,14 +1014,14 @@ function ProfileTab({
               <div key={i} className="rounded-lg border border-[#E2E8F0] p-3.5">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-semibold text-[#0F172A]">
-                    {displayText(p, ['name','phase','label','title','shortName']) || `Phase ${i + 1}`}
+                    {p.name || p.phase || `Phase ${i + 1}`}
                   </span>
                   <span className="font-mono-num text-xs font-semibold text-[#15803D]">
-                    {formatNumber(displayNumber(p.score ?? p.value) ?? 0)}
+                    {formatNumber(p.score ?? p.value ?? 0)}
                   </span>
                 </div>
-                {displayText(p.summary) && (
-                  <p className="mt-1.5 text-xs text-slate-600">{displayText(p.summary)}</p>
+                {p.summary && (
+                  <p className="mt-1.5 text-xs text-slate-600">{p.summary}</p>
                 )}
               </div>
             ))}
@@ -1344,8 +1060,6 @@ function ReportTab({
   downloading,
   onDocxDownload,
   onDownloadInputsPdf,
-  onDownloadPrepDoc,
-  prepDocBusy,
   editingBulletIdx,
   setEditingBulletIdx,
   overrideText,
@@ -1353,25 +1067,15 @@ function ReportTab({
   savingBullet,
   onSaveBullet,
   reportLink,
-  v2,
 }) {
-  /* V2 LinkedIn is ONE score; null means could not access / not assessed.
-     When v2.linkedin is present it wins over any legacy score fields. */
-  const v2Linkedin = v2?.linkedin ? linkedinDisplay(v2.linkedin) : null;
-  const legacyLinkedinScore = displayNumber(linkedin.score ?? merged.linkedinScore ?? null);
-  const linkedinScoreDisplay = v2Linkedin
-    ? v2Linkedin.scoreDisplay
-    : legacyLinkedinScore !== null
-      ? `${legacyLinkedinScore}/100`
-      : 'Could not access / not assessed';
   // Skills to verify — derived only from data the dossier already returns.
   // No skill names are invented: items quote the audit's own wording.
   const hurtingBullets = (Array.isArray(bullets) ? bullets : []).filter((b) => {
-    const s = displayText(b?.status).toLowerCase();
+    const s = s63(b?.status).toLowerCase();
     return s !== 'pass' && s !== 'helping' && s !== 'strong';
   });
   const lowPhases = (Array.isArray(phases) ? phases : []).filter((p) => {
-    const v = displayNumber(p?.score ?? p?.value);
+    const v = chartNumber(p?.score ?? p?.value);
     return Number.isFinite(v) && v < 50;
   });
   const discrepancies = Array.isArray(linkedin?.discrepancies)
@@ -1417,17 +1121,8 @@ function ReportTab({
           <FileDown className="h-3.5 w-3.5 text-[#15803D]" />
           Inputs PDF
         </Button>
-        <Button
-          variant="secondary"
-          size="sm"
-          disabled={prepDocBusy}
-          onClick={onDownloadPrepDoc}
-        >
-          <FileDown className="h-3.5 w-3.5 text-[#15803D]" />
-          {prepDocBusy ? 'Preparing…' : 'Download Prep Doc'}
-        </Button>
         <a
-          href={reportLink}
+          href={safeHref(reportLink)}
           target="_blank"
           rel="noreferrer"
           className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-[#E2E8F0] bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
@@ -1441,34 +1136,30 @@ function ReportTab({
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <div className="rounded-lg border border-[#E2E8F0] p-3.5">
           <div className="text-[11px] text-slate-500">Overall Score</div>
-          <div className="font-mono-num mt-1 text-xl font-semibold text-[#0F172A]">
-            {score === null ? 'Not assessed' : `${score}/100`}
-          </div>
+          <div className="font-mono-num mt-1 text-xl font-semibold text-[#0F172A]">{score}/100</div>
         </div>
         <div className="rounded-lg border border-[#E2E8F0] p-3.5">
           <div className="text-[11px] text-slate-500">ATS Keyword Match</div>
           <div className="font-mono-num mt-1 text-xl font-semibold text-[#0F172A]">
-            {merged.atsMatchPct != null ? `${merged.atsMatchPct}%` : 'Not recorded'}
+            {merged.atsMatchPct != null ? `${merged.atsMatchPct}%` : '—'}
           </div>
         </div>
         <div className="rounded-lg border border-[#E2E8F0] p-3.5">
           <div className="text-[11px] text-slate-500">LinkedIn Score</div>
           <div className="font-mono-num mt-1 text-xl font-semibold text-[#0F172A]">
-            {linkedinScoreDisplay}
+            {linkedin.score ?? merged.linkedinScore ?? '—'}
+            {linkedin.score != null || merged.linkedinScore != null ? '/100' : ''}
           </div>
         </div>
         <div className="rounded-lg border border-[#E2E8F0] p-3.5">
           <div className="text-[11px] text-slate-500">Bottleneck Phase</div>
           <div className="mt-1 text-sm font-semibold text-rose-600">
-            {merged.bottleneckPhase || 'Not recorded'}
+            {merged.bottleneckPhase || '—'}
           </div>
         </div>
       </div>
 
-      {/* Skills to verify — legacy audit view; hidden when V2 data is
-          present because the V2 Review tab covers keyword alignment and
-          truth issues without duplication. */}
-      {!v2 && (
+      {/* Skills to verify (from audit data only) */}
       <div className="rounded-lg border border-[#E2E8F0] p-4">
         <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
           Skills to Verify
@@ -1483,8 +1174,8 @@ function ReportTab({
               <li key={b.bulletId || b._id || i} className="flex items-start gap-2">
                 <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500" />
                 <span>
-                  <strong>Bullet #{i + 1}{displayText(b.section) ? ` · ${displayText(b.section)}` : ''}:</strong>{' '}
-                  {displayText(b.issue || b.status) || 'Flagged as hurting — claim needs proof.'}
+                  <strong>Bullet #{i + 1}{b.section ? ` · ${b.section}` : ''}:</strong>{' '}
+                  {b.issue || b.status || 'Flagged as hurting — claim needs proof.'}
                 </span>
               </li>
             ))}
@@ -1492,8 +1183,8 @@ function ReportTab({
               <li key={`phase-${i}`} className="flex items-start gap-2">
                 <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-rose-500" />
                 <span>
-                  <strong>{displayText(p, ['name','phase','label','title','shortName']) || `Phase ${i + 1}`}:</strong>{' '}
-                  scored {formatNumber(displayNumber(p.score ?? p.value) ?? 0)} — below 50.
+                  <strong>{p.name || p.phase || `Phase ${i + 1}`}:</strong>{' '}
+                  scored {formatNumber(p.score ?? p.value ?? 0)} — below 50.
                 </span>
               </li>
             ))}
@@ -1504,14 +1195,13 @@ function ReportTab({
                   <strong>LinkedIn vs resume:</strong>{' '}
                   {typeof d === 'string'
                     ? d
-                    : `${displayText(d.field) || 'Field'}: ${displayText(d.issue || d.description)}`}
+                    : `${d.field || 'Field'}: ${d.issue || d.description || ''}`}
                 </span>
               </li>
             ))}
           </ul>
         )}
       </div>
-      )}
 
       {/* Bullet Audit & Override */}
       <div>
@@ -1523,19 +1213,17 @@ function ReportTab({
           <div className="space-y-3">
             {bullets.map((b, idx) => {
               const isEditing = editingBulletIdx === idx;
-              const before = displayText(
-                b.originalText || b.original || b.before || b.bullet || b.raw || ''
-              );
-              const after = displayText(
+              const before =
+                b.originalText || b.original || b.before || b.bullet || b.raw || '';
+              const after =
                 b.proposedRewrite ||
                 b.correctedText ||
                 b.rewrittenText ||
                 b.rewritten ||
                 b.after ||
                 b.improved ||
-                ''
-              );
-              const statusStr = displayText(b.status).toLowerCase();
+                '';
+              const statusStr = s63(b?.status).toLowerCase();
               const isHelping =
                 statusStr === 'pass' || statusStr === 'helping' || statusStr === 'strong';
               const anatomyObj =
@@ -1550,10 +1238,10 @@ function ReportTab({
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="font-mono-num text-[11px] font-semibold text-slate-500">
                         #{idx + 1} {b.section ? `· ${b.section}` : ''}
-                        {displayText(b.roleOrProject) ? ` · ${displayText(b.roleOrProject)}` : ''}
+                        {b.roleOrProject ? ` · ${b.roleOrProject}` : ''}
                       </span>
                       <Badge tone={isHelping ? 'emerald' : 'amber'}>
-                        {isHelping ? 'Helping' : `Hurting (${displayText(b.status) || 'warn'})`}
+                        {isHelping ? 'Helping' : `Hurting (${b.status || 'warn'})`}
                       </Badge>
                       {b.isOverriddenByAdmin && (
                         <Badge tone="emerald">Admin Override</Badge>
@@ -1577,9 +1265,8 @@ function ReportTab({
                   {anatomyObj && (
                     <div className="mt-2 flex flex-wrap gap-1.5">
                       {['action', 'hardSkill', 'collaboration', 'metric', 'outcome'].map((k) => {
-                        const present = Boolean(
-                          anatomyObj[k] ?? anatomyObj[k.toLowerCase()]
-                        );
+                        const anatomyVal = anatomyObj[k] ?? anatomyObj[k.toLowerCase()]; // Round78: array anatomy present fake nahi
+                        const present = anatomyVal === true || (typeof anatomyVal === 'string' && anatomyVal.trim().length > 0) || (typeof anatomyVal === 'number' && anatomyVal > 0);
                         return (
                           <Badge key={k} tone={present ? 'emerald' : 'neutral'}>
                             {k}: {present ? '✓' : '—'}
@@ -1599,7 +1286,7 @@ function ReportTab({
                   {b.issue && (
                     <div className="mt-1.5 text-[11px] text-amber-700">
                       <span className="font-semibold">Diagnosis: </span>
-                      {displayText(b.issue)}
+                      {b.issue}
                     </div>
                   )}
 
@@ -1651,12 +1338,12 @@ function ReportTab({
         <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
           LinkedIn Studio
         </h3>
-        {!v2Linkedin && (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
           <div className="rounded-lg border border-[#E2E8F0] p-3.5">
-            <div className="text-[11px] text-slate-500">LinkedIn Score (one score)</div>
+            <div className="text-[11px] text-slate-500">LinkedIn Score</div>
             <div className="font-mono-num mt-1 text-lg font-semibold text-[#0F172A]">
-              {linkedinScoreDisplay}
+              {linkedin.score ?? merged.linkedinScore ?? '—'}
+              {linkedin.score != null || merged.linkedinScore != null ? '/100' : ''}
             </div>
           </div>
           <div className="rounded-lg border border-[#E2E8F0] p-3.5">
@@ -1671,14 +1358,14 @@ function ReportTab({
           <div className="rounded-lg border border-[#E2E8F0] p-3.5">
             <div className="text-[11px] text-slate-500">Profile URL</div>
             <div className="mt-1 truncate text-xs text-[#15803D]">
-              {linkedin.url || merged.linkedinUrl ? (
+              {s63(linkedin.url) || s63(merged.linkedinUrl) ? (
                 <a
-                  href={linkedin.url || merged.linkedinUrl}
+                  href={safeHref(s63(linkedin.url) || s63(merged.linkedinUrl))}
                   target="_blank"
                   rel="noreferrer"
                   className="hover:underline"
                 >
-                  {renderText(linkedin.url || merged.linkedinUrl)}
+                  {renderText(s63(linkedin.url) || s63(merged.linkedinUrl))}
                 </a>
               ) : (
                 '—'
@@ -1686,26 +1373,14 @@ function ReportTab({
             </div>
           </div>
         </div>
-        )}
 
         <div className="rounded-lg border border-[#E2E8F0] p-4">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-              Recommended / Role-First Headline
-            </span>
-            {v2Linkedin?.headlineHasOpenToWork === true && (
-              <Badge tone="emerald">Open to Work ✓</Badge>
-            )}
-            {v2Linkedin?.headlineHasOpenToWork === false && (
-              <Badge tone="rose">Missing “Open to Work”</Badge>
-            )}
+          <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+            Recommended / Role-First Headline
           </div>
           <p className="mt-1.5 text-sm font-medium whitespace-pre-wrap text-[#0F172A]">
             {renderText(
-              v2Linkedin?.recommendedHeadline ||
-                linkedin.recommendedHeadline ||
-                linkedin.currentHeadline ||
-                linkedin.headline,
+              linkedin.recommendedHeadline || linkedin.currentHeadline || linkedin.headline,
               'No headline audit available.'
             )}
           </p>
@@ -1733,7 +1408,7 @@ function ReportTab({
                 <li key={i}>
                   {typeof d === 'string'
                     ? d
-                    : `${displayText(d.field) || 'Field'}: ${displayText(d.issue || d.description) || 'Mismatch flagged'}`}
+                    : `${d.field || 'Field'}: ${d.issue || d.description || JSON.stringify(d)}`}
                 </li>
               ))}
             </ul>
@@ -1788,19 +1463,22 @@ function UpdatedResumeSection({ merged, updatedJson, originalJson, downloading, 
       ? renderText(b.rewritten || b.text || b.bullet || b.description, '')
       : renderText(b, '');
     if (!text) return null;
-    const metrics = isObj && Array.isArray(b.addedMetrics) ? b.addedMetrics.filter(Boolean) : [];
-    const keywords = isObj && Array.isArray(b.addedKeywords) ? b.addedKeywords.filter(Boolean) : [];
+    const metrics = isObj && Array.isArray(b.addedMetrics) ? b.addedMetrics.filter((x) => typeof x === 'string') : [];
+    const keywords = isObj && Array.isArray(b.addedKeywords) ? b.addedKeywords.filter((x) => typeof x === 'string') : [];
 
     return (
       <li key={bIdx} className="space-y-1 text-xs leading-relaxed text-slate-700">
         <div className="flex items-start gap-2">
           <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[#15803D]" />
-          <span>{(() => { let parts=[text]; metrics.forEach((m)=>{ const mm=displayText(m); if(!mm) return; parts=parts.flatMap((part)=>{ if(typeof part!=='string') return [part]; const i=part.toLowerCase().indexOf(mm.toLowerCase()); return i<0?[part]:[part.slice(0,i),<mark key={mm} className="rounded bg-amber-100 px-0.5 text-amber-900">{part.slice(i,i+mm.length)}</mark>,part.slice(i+mm.length)]; }); }); return parts; })()}</span>
+          <span>{text}</span>
         </div>
         {(metrics.length > 0 || keywords.length > 0) && (
           <div className="ml-3.5 flex flex-wrap gap-1.5">
+            {metrics.map((m, mIdx) => (
+              <Badge key={`m-${mIdx}`} tone="amber">+{m}</Badge>
+            ))}
             {keywords.map((kw, kIdx) => (
-              <Badge key={`k-${kIdx}`} tone="emerald">+{displayText(kw)}</Badge>
+              <Badge key={`k-${kIdx}`} tone="emerald">+{kw}</Badge>
             ))}
           </div>
         )}
@@ -1830,11 +1508,6 @@ function UpdatedResumeSection({ merged, updatedJson, originalJson, downloading, 
         </Button>
       </div>
 
-      {upd.sendReadyVerdict && (
-        <div className={`rounded-lg border px-4 py-3 text-xs font-semibold ${upd.sendReadyVerdict.sendReady ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-amber-200 bg-amber-50 text-amber-800'}`}>
-          {displayText(upd.sendReadyVerdict.label) || 'Send-ready check'} · Rewrites {displayNumber(upd.sendReadyVerdict.rewritesApplied) ?? 0}/{displayNumber(upd.sendReadyVerdict.rewritesTotal) ?? 0} ({displayNumber(upd.sendReadyVerdict.rewritesPct) ?? 0}%) · Suggested metrics {displayNumber(upd.sendReadyVerdict.suggestedMetrics) ?? 0}
-        </div>
-      )}
       {!hasContent ? (
         <div className="rounded-lg border border-dashed border-[#E2E8F0] bg-white p-8 text-center text-xs text-slate-500">
           Updated resume preview is not available yet for this candidate.
@@ -1844,23 +1517,17 @@ function UpdatedResumeSection({ merged, updatedJson, originalJson, downloading, 
           {(cand.name || merged.name || cand.targetRole || merged.targetRole) && (
             <div className="border-b border-slate-100 pb-3">
               <div className="text-base font-bold text-[#0F172A]">
-                {displayText(cand.name) || merged.name || merged.fullName}
+                {cand.name || merged.name || merged.fullName}
               </div>
               <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500">
                 {(cand.title || cand.targetRole || merged.targetRole) && (
                   <span className="font-medium text-[#15803D]">
-                    {displayText(cand.title || cand.targetRole) || merged.targetRole}
+                    {cand.title || cand.targetRole || merged.targetRole}
                   </span>
                 )}
-                {(displayText(cand.email) || merged.email) && <span>{displayText(cand.email) || merged.email}</span>}
-                {(displayText(cand.phone) || merged.phone) && <span>{displayText(cand.phone) || merged.phone}</span>}
-                {(displayText(cand.location) || displayText(merged.location)) && <span>{displayText(cand.location) || displayText(merged.location)}</span>}
-                {(cand.linkedin || merged.linkedinUrl) && (
-                  <a href={displayText(cand.linkedin || merged.linkedinUrl)} target="_blank" rel="noreferrer" className="text-[#15803D] hover:underline">LinkedIn</a>
-                )}
-                {cand.github && (
-                  <a href={displayText(cand.github)} target="_blank" rel="noreferrer" className="text-[#15803D] hover:underline">GitHub</a>
-                )}
+                {(cand.email || merged.email) && <span>{cand.email || merged.email}</span>}
+                {(cand.phone || merged.phone) && <span>{cand.phone || merged.phone}</span>}
+                {(cand.location || merged.location) && <span>{cand.location || merged.location}</span>}
               </div>
             </div>
           )}
@@ -1889,18 +1556,19 @@ function UpdatedResumeSection({ merged, updatedJson, originalJson, downloading, 
                         ? exp.achievements
                         : [];
                   const dates =
-                    displayText(exp.dates || exp.duration) ||
-                    [displayText(exp.startDate), displayText(exp.endDate) || (exp.current ? 'Present' : '')]
+                    exp.dates ||
+                    exp.duration ||
+                    [exp.startDate, exp.endDate || (exp.current ? 'Present' : '')]
                       .filter(Boolean)
                       .join(' – ');
                   return (
                     <div key={idx} className="rounded-lg border border-slate-100 bg-[#F8FAF9] p-3.5">
                       <div className="flex flex-wrap items-baseline justify-between gap-2">
                         <div className="text-xs font-semibold text-[#0F172A]">
-                          {displayText(exp.title || exp.role) || 'Role'}
+                          {exp.title || exp.role || 'Role'}
                           {(exp.company || exp.employer) && (
                             <span className="font-normal text-slate-600">
-                              {' '}· {displayText(exp.company || exp.employer)}
+                              {' '}· {exp.company || exp.employer}
                             </span>
                           )}
                         </div>
@@ -1908,8 +1576,8 @@ function UpdatedResumeSection({ merged, updatedJson, originalJson, downloading, 
                           <span className="font-mono-num text-[11px] text-slate-500">{dates}</span>
                         )}
                       </div>
-                      {displayText(exp.location) && (
-                        <div className="mt-0.5 text-[11px] text-slate-400">{displayText(exp.location)}</div>
+                      {exp.location && (
+                        <div className="mt-0.5 text-[11px] text-slate-400">{exp.location}</div>
                       )}
                       {expBullets.length > 0 && (
                         <ul className="mt-2.5 space-y-2">
@@ -1938,7 +1606,7 @@ function UpdatedResumeSection({ merged, updatedJson, originalJson, downloading, 
                     <div key={idx} className="rounded-lg border border-slate-100 bg-[#F8FAF9] p-3.5">
                       <div className="flex flex-wrap items-baseline justify-between gap-2">
                         <div className="text-xs font-semibold text-[#0F172A]">
-                          {displayText(proj.name || proj.title) || `Project ${idx + 1}`}
+                          {proj.name || proj.title || `Project ${idx + 1}`}
                         </div>
                         {tech && <span className="text-[11px] text-slate-500">{tech}</span>}
                       </div>
@@ -1975,7 +1643,7 @@ function UpdatedResumeSection({ merged, updatedJson, originalJson, downloading, 
                         <div key={idx} className="flex flex-wrap items-center gap-1.5 text-xs">
                           {(grp.category || grp.group) && (
                             <span className="mr-1 font-semibold text-slate-700">
-                              {displayText(grp.category || grp.group)}:
+                              {grp.category || grp.group}:
                             </span>
                           )}
                           {items.map((sk, sIdx) => (
@@ -1997,8 +1665,8 @@ function UpdatedResumeSection({ merged, updatedJson, originalJson, downloading, 
                   {Object.entries(rawSkills).map(([cat, list]) => (
                     <div key={cat} className="flex flex-wrap items-center gap-1.5 text-xs">
                       <span className="mr-1 font-semibold text-slate-700">{cat}:</span>
-                      {(Array.isArray(list) ? list : displayText(list).split(',')).map((sk, idx) => (
-                        <Badge key={idx} tone="neutral">{displayText(sk).trim()}</Badge>
+                      {(Array.isArray(list) ? list.filter((x) => typeof x === 'string') : s63(list).split(',')).map((sk, idx) => (
+                        <Badge key={idx} tone="neutral">{sk.trim()}</Badge>
                       ))}
                     </div>
                   ))}
@@ -2018,11 +1686,11 @@ function UpdatedResumeSection({ merged, updatedJson, originalJson, downloading, 
                     {education.map((edu, idx) => (
                       <div key={idx} className="text-xs">
                         <div className="font-semibold text-[#0F172A]">
-                          {displayText(edu.degree || edu.program || edu.title || edu.name || edu.institution)}
+                          {edu.degree || edu.program || edu.title || 'Degree'}
                         </div>
                         <div className="text-slate-600">
-                          {[edu.institution || edu.school || edu.university || edu.college, edu.field || edu.major, edu.graduationYear || edu.year || edu.dates || edu.date, edu.location]
-                            .map((v) => displayText(v)).filter(Boolean)
+                          {[edu.institution || edu.school || edu.university, edu.graduationYear || edu.year || edu.dates]
+                            .filter(Boolean)
                             .join(' · ')}
                         </div>
                       </div>
@@ -2043,7 +1711,7 @@ function UpdatedResumeSection({ merged, updatedJson, originalJson, downloading, 
                         <span>
                           {typeof cert === 'string'
                             ? cert
-                            : [cert.name || cert.title, cert.issuer, cert.year].map((v) => displayText(v)).filter(Boolean).join(' · ')}
+                            : [cert.name || cert.title, cert.issuer, cert.year].filter(Boolean).join(' · ')}
                         </span>
                       </li>
                     ))}
@@ -2075,24 +1743,20 @@ function UpdatedResumeSection({ merged, updatedJson, originalJson, downloading, 
 function CostTab({
   isOrOnly,
   displayedTotal,
-  displayedEstimated,
   totalUsd,
   orCost,
   apifyCost,
-  apifyEstimateUsd,
   costStages,
   totalTokens,
   hasBreakdown,
   scoreHistory,
   userId,
 }) {
-  const stagesSum = costStages.reduce((s, st) => s + (Number(st.cost) || 0), 0);
+  const stagesSum = costStages.reduce((s, st) => s + chartNumber(st.cost), 0);
   const orStagesSum = costStages
     .filter((st) => st.key !== 'apify')
-    .reduce((s, st) => s + (Number(st.cost) || 0), 0);
-  const shownSum = isOrOnly
-    ? orStagesSum
-    : stagesSum + (apifyEstimateUsd || 0);
+    .reduce((s, st) => s + chartNumber(st.cost), 0);
+  const shownSum = isOrOnly ? orStagesSum : stagesSum;
   const hasAnyCost = displayedTotal > 0 || stagesSum > 0;
 
   return (
@@ -2107,11 +1771,9 @@ function CostTab({
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <div className="rounded-lg border border-[#E2E8F0] p-3.5">
           <div className="text-[11px] text-slate-500">
-            Run Total ({isOrOnly ? 'OpenRouter only' : 'All cost'})
-            {displayedEstimated ? ' — incl. Apify estimate' : ''}
+            Run Total ({isOrOnly ? 'OR' : 'All'})
           </div>
           <div className="font-mono-num mt-1 text-lg font-semibold text-[#0F172A]">
-            {displayedEstimated ? '~' : ''}
             {formatCostUsd(displayedTotal)}
           </div>
           <div className="font-mono-num text-[11px] text-slate-500">
@@ -2126,21 +1788,11 @@ function CostTab({
           <div className="font-mono-num text-[11px] text-slate-500">{formatCostInr(orCost)}</div>
         </div>
         <div className="rounded-lg border border-[#E2E8F0] p-3.5">
-          <div className="text-[11px] text-slate-500">
-            {apifyEstimateUsd > 0
-              ? 'Apify Cost (estimate — actual not returned)'
-              : 'Apify Cost (actual)'}
-          </div>
+          <div className="text-[11px] text-slate-500">Apify Cost</div>
           <div className="font-mono-num mt-1 text-lg font-semibold text-[#0F172A]">
-            {apifyEstimateUsd > 0 ? '~' : ''}
-            {formatCostUsd(apifyCost + (apifyEstimateUsd || 0))}
+            {formatCostUsd(apifyCost)}
           </div>
-          <div className="font-mono-num text-[11px] text-slate-500">
-            {formatCostInr(apifyCost + (apifyEstimateUsd || 0))}
-            {apifyEstimateUsd > 0 && apifyCost > 0
-              ? ` · actual ${formatCostUsd(apifyCost)} + estimate`
-              : ''}
-          </div>
+          <div className="font-mono-num text-[11px] text-slate-500">{formatCostInr(apifyCost)}</div>
         </div>
         <div className="rounded-lg border border-[#E2E8F0] p-3.5">
           <div className="text-[11px] text-slate-500">Total Tokens</div>
@@ -2163,7 +1815,6 @@ function CostTab({
             <thead className="border-b border-[#E2E8F0] bg-[#F8FAFC] text-[11px] font-semibold uppercase tracking-wider text-slate-500">
               <tr>
                 <th className="px-3.5 py-2.5">Stage</th>
-                <th className="font-mono-num px-3.5 py-2.5 text-right">Calls</th>
                 <th className="font-mono-num px-3.5 py-2.5 text-right">Tokens</th>
                 <th className="font-mono-num px-3.5 py-2.5 text-right">Cost (USD)</th>
                 <th className="font-mono-num px-3.5 py-2.5 text-right">Cost (INR)</th>
@@ -2176,14 +1827,9 @@ function CostTab({
                   <tr key={st.key} className={excluded ? 'text-slate-400' : ''}>
                     <td className="px-3.5 py-2.5 font-medium text-[#0F172A]">
                       {st.label}
-                      {st.key === 'apify' && apifyEstimateUsd > 0 && (
-                        <span className="ml-2 text-[11px] font-normal text-amber-600">
-                          estimate — actual charge not returned
-                        </span>
-                      )}
                       {excluded && (
                         <span className="ml-2 text-[11px] font-normal text-slate-400">
-                          excluded in OpenRouter-only mode
+                          excluded in OR mode
                         </span>
                       )}
                       {!st.present && (
@@ -2193,32 +1839,19 @@ function CostTab({
                       )}
                     </td>
                     <td className="font-mono-num px-3.5 py-2.5 text-right">
-                      {st.calls != null ? formatNumber(st.calls) : '—'}
-                    </td>
-                    <td className="font-mono-num px-3.5 py-2.5 text-right">
                       {st.tokens != null ? formatNumber(st.tokens) : '—'}
                     </td>
                     <td className="font-mono-num px-3.5 py-2.5 text-right">
-                      {st.key === 'apify' && apifyEstimateUsd > 0 ? '~' : ''}
-                      {formatCostUsd(
-                        st.cost + (st.key === 'apify' ? apifyEstimateUsd || 0 : 0)
-                      )}
+                      {formatCostUsd(st.cost)}
                     </td>
                     <td className="font-mono-num px-3.5 py-2.5 text-right">
-                      {formatCostInr(
-                        st.cost + (st.key === 'apify' ? apifyEstimateUsd || 0 : 0)
-                      )}
+                      {formatCostInr(st.cost)}
                     </td>
                   </tr>
                 );
               })}
               <tr className="bg-[#F8FAFC] font-semibold text-[#0F172A]">
-                <td className="px-3.5 py-2.5">Stages sum ({isOrOnly ? 'OpenRouter only' : 'All cost'})</td>
-                <td className="font-mono-num px-3.5 py-2.5 text-right">
-                  {costStages.some((st) => st.calls != null)
-                    ? formatNumber(costStages.reduce((sum, st) => sum + (st.calls || 0), 0))
-                    : '—'}
-                </td>
+                <td className="px-3.5 py-2.5">Stages sum ({isOrOnly ? 'OR' : 'All'})</td>
                 <td className="font-mono-num px-3.5 py-2.5 text-right">
                   {totalTokens != null ? formatNumber(totalTokens) : '—'}
                 </td>
@@ -2230,11 +1863,7 @@ function CostTab({
                 </td>
               </tr>
               <tr className="font-semibold text-[#0F172A]">
-                <td className="px-3.5 py-2.5">
-                  Run total ({isOrOnly ? 'OpenRouter only' : 'All cost'}
-                  {displayedEstimated ? ', incl. Apify estimate' : ''})
-                </td>
-                <td className="px-3.5 py-2.5 text-right">—</td>
+                <td className="px-3.5 py-2.5">Run total (as returned)</td>
                 <td className="px-3.5 py-2.5 text-right">—</td>
                 <td className="font-mono-num px-3.5 py-2.5 text-right">
                   {formatCostUsd(displayedTotal)}
@@ -2262,17 +1891,19 @@ function CostTab({
           <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50/60 px-2.5 py-1.5 text-[11px]">
             {scoreHistory.map((run, i) => {
               const prev =
-                i > 0 ? Number(scoreHistory[i - 1].score ?? 0) : null;
-              const curr = Number(run.score ?? 0);
+                i > 0 ? chartNumber(scoreHistory[i - 1].score) : null;
+              const curr = chartNumber(run.score);
               const delta = prev !== null ? curr - prev : null;
               return (
                 <React.Fragment key={run.runId || run._id || i}>
                   {i > 0 && <span className="text-slate-400">→</span>}
                   <a
-                    href={normalizeReportUrl(
-                      run.reportUrl,
-                      getCandidateAppBaseUrl(),
-                      run.userId || userId,
+                    href={safeHref(
+                      run.reportUrl ||
+                      `${
+                        import.meta.env.VITE_CANDIDATE_APP_URL ||
+                        'http://localhost:5173'
+                      }/report?userId=${encodeURIComponent(run.userId || userId)}`
                     )}
                     target="_blank"
                     rel="noreferrer"
@@ -2331,7 +1962,7 @@ function CrmTab({
   const phaseNote = merged.bottleneckPhase
     ? ` Your main friction is ${merged.bottleneckPhase}.`
     : '';
-  const openerText = `Hi ${candName}, I reviewed your Crafture Career GPS report for ${roleName}${score === null ? '' : ` (Score: ${score}/100)`}.${phaseNote} Are you free for a quick 10-min walkthrough? Your full report unlocks free after booking, and we then send your free ATS resume + prep doc.`;
+  const openerText = `Hi ${candName}, I reviewed your Crafture Career GPS report for ${roleName} (Score: ${score}/100).${phaseNote} Are you free for a quick 10-min walkthrough to unlock your tailored ATS resume?`;
   const waUrl = normalizeWhatsAppUrl(merged.phone || merged.whatsapp, openerText);
 
   return (
@@ -2392,7 +2023,7 @@ function CrmTab({
           {merged.callBooked ? 'Call Booked ✓' : 'Mark Call Booked'}
         </Button>
         <a
-          href={reportLink}
+          href={safeHref(reportLink)}
           target="_blank"
           rel="noreferrer"
           className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-[#E2E8F0] bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
@@ -2400,11 +2031,11 @@ function CrmTab({
           <ExternalLink className="h-3.5 w-3.5 text-[#15803D]" />
           Preview Candidate Link
         </a>
-        {posthogUrl && (
+        {s63(posthogUrl) && (
           <a
-            href={`${String(posthogUrl).replace(/\/+$/, '')}/persons?search=${encodeURIComponent(
-              merged.email || merged.name || ''
-            )}`}
+            href={safeHref(`${s63(posthogUrl).replace(/\/+$/, '')}/persons?search=${encodeURIComponent(
+              s63(merged.email) || s63(merged.name)
+            )}`)}
             target="_blank"
             rel="noreferrer"
             className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 text-xs font-medium text-emerald-800 hover:bg-emerald-100"
@@ -2452,7 +2083,7 @@ function CrmTab({
           </Button>
           {waUrl && (
             <a
-              href={waUrl}
+              href={safeHref(waUrl)}
               target="_blank"
               rel="noreferrer"
               className="inline-flex h-7 items-center gap-1 rounded-lg bg-[#10B981] px-2.5 text-xs font-medium text-white hover:bg-[#059669]"
@@ -2469,10 +2100,7 @@ function CrmTab({
         <div>
           <h3 className="text-xs font-semibold text-[#0F172A]">Deliver Report &amp; Resume</h3>
           <p className="text-[11px] text-slate-500">
-            Flow: 50% teaser → full report unlocks free after WhatsApp/call
-            booking. The candidate never downloads the rewritten resume —
-            admin sends the free ATS resume + prep doc after booking, by
-            email / WhatsApp.
+            Send the unlocked report link + ATS .docx by email / WhatsApp.
           </p>
         </div>
         <Button variant="primary" size="sm" onClick={onShowDelivery}>

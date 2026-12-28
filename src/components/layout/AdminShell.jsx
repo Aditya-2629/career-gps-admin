@@ -4,7 +4,6 @@ import { motion, AnimatePresence } from 'framer-motion';
 import {
   Activity,
   Users,
-  Ticket,
   Cpu,
   Database,
   BookOpen,
@@ -20,7 +19,6 @@ import {
   Menu,
   X,
   AlertOctagon,
-  AlertTriangle,
   Server,
 } from 'lucide-react';
 import CommandPalette from './CommandPalette';
@@ -36,15 +34,16 @@ import {
 import { formatUsd, formatInr, formatNumber } from '../../lib/format';
 import { useFxRate } from '../../lib/fxRate';
 import { CostModeToggle } from '../../lib/costMode';
+import { chartNumber } from '../../lib/chartNumbers'; // Round61: ['10'] balance fake nahi
+const s69=(v)=>typeof v==='string'?v:(typeof v==='number'&&Number.isFinite(v)?String(v):''); // Round69 array naam/label asal fake nahi
+const s73=(v)=>typeof v==='string'?v:''; // Round73 array backendUrl asal backend host/title fake nahi
 
 const NAV_ITEMS = [
   { to: '/', label: 'Overview', icon: Activity, end: true },
   { to: '/candidates', label: 'Candidates', icon: Users },
-  { to: '/access-codes', label: 'Access Codes', icon: Ticket },
   { to: '/market-engine', label: 'Market Engine', icon: Database },
   { to: '/telemetry', label: 'Telemetry', icon: Cpu },
   { to: '/knowledge-base', label: 'Knowledge Base', icon: BookOpen },
-  { to: '/errors', label: 'Errors', icon: AlertTriangle },
   { to: '/settings', label: 'Settings', icon: Sliders },
 ];
 
@@ -92,9 +91,9 @@ export default function AdminShell() {
     if (balRes.status === 'fulfilled') {
       const b = balRes.value;
       const remaining =
-        b?.limitRemaining ??
+        ((typeof b?.limitRemaining === 'number' && Number.isFinite(b.limitRemaining)) || (typeof b?.limitRemaining === 'string' && /^-?\d+(?:\.\d+)?$/.test(b.limitRemaining.trim())) ? chartNumber(b.limitRemaining) : null) ??
         (b?.limit != null && b?.usage != null
-          ? Number(b.limit) - Number(b.usage)
+          ? chartNumber(b.limit) - chartNumber(b.usage)
           : null);
       setBalance(remaining);
     }
@@ -109,7 +108,7 @@ export default function AdminShell() {
 
   useEffect(() => {
     fetchTopbarStatus();
-    const id = setInterval(() => { if (!document.hidden) fetchTopbarStatus(); }, 60000);
+    const id = setInterval(fetchTopbarStatus, 15000);
     return () => clearInterval(id);
   }, [fetchTopbarStatus]);
 
@@ -175,9 +174,9 @@ export default function AdminShell() {
 
   const apiHost = (() => {
     try {
-      return new URL(backendUrl).host;
+      return new URL(s73(backendUrl)).host;
     } catch {
-      return backendUrl;
+      return s73(backendUrl);
     }
   })();
 
@@ -254,7 +253,7 @@ export default function AdminShell() {
                           />
                         )}
                         <Icon className="relative z-10 h-4 w-4 shrink-0" />
-                        <span className="relative z-10 truncate">{label}</span>
+                        <span className="relative z-10 truncate">{s69(label)}</span>
                       </>
                     )}
                   </NavLink>
@@ -336,7 +335,7 @@ export default function AdminShell() {
                     />
                   )}
                   <Icon className="relative z-10 h-4 w-4 shrink-0" />
-                  {!collapsed && <span className="relative z-10 truncate">{label}</span>}
+                  {!collapsed && <span className="relative z-10 truncate">{s69(label)}</span>}
                 </>
               )}
             </NavLink>
@@ -414,7 +413,7 @@ export default function AdminShell() {
             {/* Live Active Visitors */}
             <div
               className="flex h-7 items-center gap-1.5 rounded-md border border-[#E2E8F0] bg-[#F8FAFC] px-2 text-[11px] font-medium whitespace-nowrap sm:px-2.5"
-              title={`Backend: ${backendUrl}`}
+              title={`Backend: ${s73(backendUrl)}`}
             >
               <span className="relative flex h-2 w-2">
                 {backendUp && liveCount > 0 && (
@@ -503,7 +502,7 @@ export default function AdminShell() {
                           : 'text-slate-700 hover:bg-slate-50'
                       }`}
                     >
-                      <span className="font-medium">{p.label}</span>
+                      <span className="font-medium">{s69(p.label)}</span>
                       <span className="font-mono-num text-[10px] text-slate-500">
                         {p.url}
                       </span>
@@ -542,7 +541,7 @@ export default function AdminShell() {
                     ? 'Connection Error:'
                     : `API Error (HTTP ${apiError.status}):`}
                 </span>{' '}
-                <span>{apiError.message}</span>
+                <span>{s69(apiError.message)}</span>
                 {apiError.endpoint && (
                   <span className="font-mono-num ml-2 rounded bg-rose-100 px-1.5 py-0.5 text-[10px] text-rose-800">
                     {apiError.endpoint}

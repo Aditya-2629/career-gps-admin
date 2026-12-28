@@ -5,28 +5,26 @@ import {
   Search,
   Activity,
   Users,
-  Ticket,
   Cpu,
   Database,
   BookOpen,
   Sliders,
-  AlertTriangle,
   Download,
   RefreshCw,
   ArrowRight,
   User,
 } from 'lucide-react';
 import { api } from '../../lib/api';
-import { displayText } from '../../lib/v2Display';
+
+// Round65: array naam/email/role React-render/join se asal candidate fake — string-only.
+const s65 = (v) => (typeof v === 'string' ? v : '');
 
 const QUICK_ACTIONS = [
   { id: 'overview', label: 'Overview', to: '/', icon: Activity },
   { id: 'crm', label: 'Candidates', to: '/candidates', icon: Users },
-  { id: 'access-codes', label: 'Access Codes', to: '/access-codes', icon: Ticket },
   { id: 'market-engine', label: 'Market Engine', to: '/market-engine', icon: Database },
   { id: 'telemetry', label: 'Telemetry', to: '/telemetry', icon: Cpu },
   { id: 'knowledge-base', label: 'Knowledge Base', to: '/knowledge-base', icon: BookOpen },
-  { id: 'errors', label: 'Errors', to: '/errors', icon: AlertTriangle },
   { id: 'settings', label: 'Settings', to: '/settings', icon: Sliders },
   { id: 'export', label: 'Export Leads CSV', action: 'export', icon: Download },
   { id: 'refresh', label: 'Refresh All Data', action: 'refresh', icon: RefreshCw },
@@ -47,7 +45,7 @@ export default function CommandPalette({ open, onClose, onRefresh }) {
       api
         .getLeads({ limit: 100 })
         .then((res) => {
-          setLeads(res?.leads || res?.data || []);
+          setLeads(Array.isArray(res?.leads) ? res.leads : (Array.isArray(res?.data) ? res.data : []));
           setLoaded(true);
         })
         .catch(() => {});
@@ -60,11 +58,11 @@ export default function CommandPalette({ open, onClose, onRefresh }) {
     return leads
       .filter((l) => {
         const hay = [
-          l.candidateName,
-          l.name,
-          l.email,
-          l.phone,
-          l.targetRole,
+          s65(l?.candidateName),
+          s65(l?.name),
+          s65(l?.email),
+          s65(l?.phone),
+          s65(l?.targetRole),
         ]
           .filter(Boolean)
           .join(' ')
@@ -92,7 +90,8 @@ export default function CommandPalette({ open, onClose, onRefresh }) {
   }
 
   function openLead(lead) {
-    const id = lead._id || lead.id;
+    const rawId = lead?._id || lead?.id;
+    const id = typeof rawId === 'string' || typeof rawId === 'number' ? rawId : '';
     onClose();
     navigate(`/candidates?leadId=${encodeURIComponent(id)}`);
   }
@@ -163,7 +162,7 @@ export default function CommandPalette({ open, onClose, onRefresh }) {
                   <div className="space-y-0.5">
                     {matchingLeads.map((l) => (
                       <button
-                        key={l._id || l.id}
+                        key={typeof (l?._id || l?.id) === 'string' || typeof (l?._id || l?.id) === 'number' ? (l._id || l.id) : undefined}
                         type="button"
                         onClick={() => openLead(l)}
                         className="flex w-full cursor-pointer items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs hover:bg-emerald-50/70"
@@ -172,10 +171,10 @@ export default function CommandPalette({ open, onClose, onRefresh }) {
                           <User className="h-3.5 w-3.5 shrink-0 text-[#15803D]" />
                           <div className="min-w-0">
                             <div className="truncate font-medium text-[#0F172A]">
-                              {displayText(l.candidateName || l.name) || 'Unnamed'}
+                              {s65(l.candidateName) || s65(l.name) || 'Unnamed'}
                             </div>
                             <div className="truncate text-[11px] text-slate-500">
-                              {displayText(l.targetRole || l.email)}
+                              {s65(l.targetRole) || s65(l.email) || ''}
                             </div>
                           </div>
                         </div>

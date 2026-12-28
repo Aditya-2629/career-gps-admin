@@ -22,6 +22,8 @@ import {
   ErrorBanner,
 } from '../components/ui/Primitives';
 
+// Round77: array approved Boolean() se Approved fake tha — ===true hi.
+const s64=(v)=>typeof v==='string'?v:''; // Round64 array role/pattern asal fake nahi
 const CATEGORIES = [
   { value: 'all', label: 'All categories' },
   { value: 'bullet_rewrite', label: 'Bullet Rewrite' },
@@ -87,7 +89,7 @@ export default function KnowledgeBasePage() {
       if (!q) return true;
       return [e.role, e.category, e.pattern, e.input, e.example, e.output, e.text]
         .filter(Boolean)
-        .some((v) => String(v).toLowerCase().includes(q));
+        .some((v) => s64(v).toLowerCase().includes(q));
     });
   }, [entries, search, catFilter]);
 
@@ -96,10 +98,10 @@ export default function KnowledgeBasePage() {
   function startEdit(entry) {
     const id = entry._id || entry.id;
     setEditingId(id);
-    setNewRole(entry.role || '');
-    setNewCategory(entry.category || 'bullet_rewrite');
-    setNewPrompt(entry.pattern || entry.input || '');
-    setNewExample(entry.example || entry.output || entry.text || '');
+    setNewRole(s64(entry.role));
+    setNewCategory(s64(entry.category) || 'bullet_rewrite');
+    setNewPrompt(s64(entry.pattern) || s64(entry.input));
+    setNewExample(s64(entry.example) || s64(entry.output) || s64(entry.text));
     setShowAdd(true);
   }
 
@@ -140,7 +142,7 @@ export default function KnowledgeBasePage() {
 
   async function handleToggleApproved(entry) {
     const id = entry._id || entry.id;
-    const current = Boolean(entry.approved ?? entry.isActive ?? true);
+    const current = (entry.approved ?? entry.isActive ?? true) === true;
     try {
       await api.updateKnowledgeEntry(id, {
         approved: !current,
@@ -323,7 +325,7 @@ export default function KnowledgeBasePage() {
               <div className="divide-y divide-[#E2E8F0]">
                 {filteredEntries.map((e) => {
                   const id = e._id || e.id;
-                  const active = Boolean(e.approved ?? e.isActive ?? true);
+                  const active = (e.approved ?? e.isActive ?? true) === true;
                   const isSelected = selectedId === id;
                   return (
                     <button
@@ -335,16 +337,16 @@ export default function KnowledgeBasePage() {
                       }`}
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-semibold text-[#0F172A]">{e.role || 'General'}</span>
+                        <span className="text-xs font-semibold text-[#0F172A]">{s64(e.role) || 'General'}</span>
                         <Badge tone={active ? 'emerald' : 'neutral'}>
                           {active ? 'Approved' : 'Disabled'}
                         </Badge>
                       </div>
                       <div className="mt-0.5 truncate text-xs text-slate-600">
-                        {e.pattern || e.input || '—'}
+                        {s64(e.pattern) || s64(e.input) || '—'}
                       </div>
                       <div className="mt-0.5 text-[11px] text-[#64748B]">
-                        {e.category || 'rule'}
+                        {s64(e.category) || 'rule'}
                       </div>
                     </button>
                   );
@@ -369,26 +371,26 @@ export default function KnowledgeBasePage() {
               <div className="space-y-3 p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <div className="text-sm font-semibold text-[#0F172A]">{selected.role || 'General'}</div>
+                    <div className="text-sm font-semibold text-[#0F172A]">{s64(selected.role) || 'General'}</div>
                     <div className="text-[11px] text-[#64748B]">
-                      {selected.category || 'rule'}
+                      {s64(selected.category) || 'rule'}
                       {selected.createdAt ? ` · ${formatDate(selected.createdAt)}` : ''}
                     </div>
                   </div>
-                  <Badge tone={Boolean(selected.approved ?? selected.isActive ?? true) ? 'emerald' : 'neutral'}>
-                    {Boolean(selected.approved ?? selected.isActive ?? true) ? 'Approved' : 'Disabled'}
+                  <Badge tone={(selected.approved ?? selected.isActive ?? true) === true ? 'emerald' : 'neutral'}>
+                    {(selected.approved ?? selected.isActive ?? true) === true ? 'Approved' : 'Disabled'}
                   </Badge>
                 </div>
                 <div>
                   <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500">Pattern</div>
                   <p className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-3 text-xs leading-relaxed text-slate-700">
-                    {selected.pattern || selected.input || '—'}
+                    {s64(selected.pattern) || s64(selected.input) || '—'}
                   </p>
                 </div>
                 <div>
                   <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500">Approved Output</div>
                   <p className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-3 text-xs leading-relaxed text-[#0F172A]">
-                    {selected.example || selected.output || selected.text || '—'}
+                    {s64(selected.example) || s64(selected.output) || s64(selected.text) || '—'}
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-1.5 pt-1">
@@ -397,7 +399,7 @@ export default function KnowledgeBasePage() {
                     Edit
                   </Button>
                   <Button size="sm" variant="secondary" onClick={() => handleToggleApproved(selected)}>
-                    {Boolean(selected.approved ?? selected.isActive ?? true) ? (
+                    {(selected.approved ?? selected.isActive ?? true) === true ? (
                       <><X className="h-3.5 w-3.5 text-amber-600" /> Disable</>
                     ) : (
                       <><Check className="h-3.5 w-3.5 text-emerald-600" /> Approve</>
@@ -436,11 +438,11 @@ export default function KnowledgeBasePage() {
               {insights.map((ins, i) => (
                 <div key={ins._id || i} className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-3.5">
                   <div className="flex items-center justify-between gap-2">
-                    <Badge tone="emerald">{ins.role || ins.category || 'Insight'}</Badge>
+                    <Badge tone="emerald">{s64(ins.role) || s64(ins.category) || 'Insight'}</Badge>{/* Round75: array insight render fake tha */}
                     <span className="font-mono-num text-[11px] text-slate-400">{formatDate(ins.createdAt)}</span>
                   </div>
                   <p className="mt-2 line-clamp-3 text-xs leading-relaxed text-slate-700">
-                    {ins.summary || ins.insight || ins.text}
+                    {s64(ins.summary) || s64(ins.insight) || s64(ins.text) || '—'}
                   </p>
                 </div>
               ))}

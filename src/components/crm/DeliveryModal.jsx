@@ -8,41 +8,41 @@ import {
   Copy,
   Check,
   ExternalLink,
-  ShieldAlert,
 } from 'lucide-react';
-import { api, getCandidateAppBaseUrl } from '../../lib/api';
-import { normalizeReportUrl } from '../../lib/reportUrl';
+import { api } from '../../lib/api';
+import { safeHref } from '../../lib/safeHref'; // Round28 reportUrl scheme guard
 import { normalizeWhatsAppUrl } from '../../lib/format';
 import {
   loadMessageTemplates,
   interpolateTemplate,
 } from '../../lib/templates';
-import { Badge, Button } from '../ui/Primitives';
-import {
-  normalizeShipGate,
-  shipGateFromError,
-  prepDisplay,
-  prepDocSourceLabel,
-  displayText,
-  displayNumber,
-} from '../../lib/v2Display';
+import { Button } from '../ui/Primitives';
+import { chartNumber } from '../../lib/chartNumbers'; // Round62
 import { useToast } from '../ui/ToastProvider';
 
 export default function DeliveryModal({ candidate, onClose, onDelivered }) {
   const toast = useToast();
-  const name = displayText(candidate?.candidateName || candidate?.name || candidate?.fullName) || 'Candidate';
-  const email = displayText(candidate?.email);
-  const phone = displayText(candidate?.phone || candidate?.whatsapp);
-  const targetRole = displayText(candidate?.targetRole || candidate?.role) || 'your target role';
-  const score = displayNumber(candidate?.overallScore ?? candidate?.score ?? candidate?.atsScore ?? null);
-
-  const candidateId = candidate?.userId || candidate?._id || candidate?.id || '';
-  const candidateAppBase = getCandidateAppBaseUrl();
-  const reportUrl = normalizeReportUrl(
-    candidate?.reportUrl,
-    candidateAppBase,
-    candidateId,
-  );
+  // Round62: naam/email/phone/role/score/reportUrl array se candidate message fake
+  const s62=(v)=>typeof v==='string'&&v.trim()?v.trim():'';
+  const name = s62(candidate?.name) || s62(candidate?.fullName) || 'Candidate';
+  const email = s62(candidate?.email);
+  const phone = s62(candidate?.phone) || s62(candidate?.whatsapp);
+  const targetRole = s62(candidate?.targetRole) || s62(candidate?.role) || 'your target role';
+  const rawScore = candidate?.overallScore ?? candidate?.score ?? candidate?.atsScore ?? null;
+  const score = rawScore==null ? null : (chartNumber(rawScore) || null);
+  const rawId = candidate?.userId || candidate?._id || candidate?.id || '';
+  const candidateId = s62(rawId) || (typeof rawId==='number'&&Number.isFinite(rawId)?String(rawId):'');
+  const candidateAppBase = (
+    import.meta.env.VITE_CANDIDATE_APP_URL ||
+    'https://carrer-gps-asess.onrender.com'
+  ).replace(/\/+$/, '');
+  // Round28: candidate.reportUrl API se aata hai — unsafe scheme ho to
+  // constructed report link hi jayega (message/WhatsApp mein bhi).
+  const reportUrl =
+    (s62(candidate?.reportUrl) && safeHref(s62(candidate?.reportUrl)) !== '#'
+      ? safeHref(s62(candidate?.reportUrl))
+      : null) ||
+    (candidateId ? `${candidateAppBase}/report/${candidateId}` : `${candidateAppBase}/report`);
 
   const templates = loadMessageTemplates();
   const templateKeys = Object.keys(templates);
@@ -52,124 +52,85 @@ export default function DeliveryModal({ candidate, onClose, onDelivered }) {
       : templateKeys[0] || ''
   );
 
-  const [sendEmail, setSendEmail] = useState(Boolean(email));
-  const [sendWhatsApp, setSendWhatsApp] = useState(Boolean(phone));
-  const [deliveryMode, setDeliveryMode] = useState('full');
+  // Round78: array email/phone Boolean() se send fake tha — string hi.
+  const [sendEmail, setSendEmail] = useState(typeof email === 'string' && email.trim().length > 0);
+  const [sendWhatsApp, setSendWhatsApp] = useState(typeof phone === 'string' && phone.trim().length > 0);
   const [includeReport, setIncludeReport] = useState(true);
   const [attachDocx, setAttachDocx] = useState(true);
-  const [includePrepDoc, setIncludePrepDoc] = useState(
-    Boolean(candidate?.interviewPrepDoc && candidate.interviewPrepDoc.status !== 'not_generated')
-  );
 
   const activePreset =
-    deliveryMode === 'prep_doc_only'
-      ? 'prep_doc_only'
-      : includeReport && attachDocx
-        ? 'both'
-        : includeReport
-          ? 'report'
-          : attachDocx
-            ? 'resume'
-            : 'custom';
+    includeReport && attachDocx
+      ? 'both'
+      : includeReport
+        ? 'report'
+        : attachDocx
+          ? 'resume'
+          : 'custom';
 
-  function buildDefaultMessage(hasReport, hasResume, hasPrepDoc = includePrepDoc, mode = deliveryMode) {
-    if (mode === 'prep_doc_only' || (!hasReport && !hasResume && hasPrepDoc)) {
-      return `Hi ${name}, your custom Interview Defense & Prep Doc (PDF) for ${targetRole} is ready and attached!\n\nIt covers high-risk resume defense questions, technical deep-dives, and targeted prep strategies.\n\nLet us know if you would like to schedule a 1:1 strategy walkthrough.`;
-    }
-    const prepSuffix = hasPrepDoc
-      ? '\n\nWe have also included your tailored Interview Defense & Prep Doc PDF to help you prepare for technical rounds.'
-      : '';
+  function buildDefaultMessage(hasReport, hasResume) {
     if (hasReport && hasResume) {
-      const base = templates.unlocked_delivery?.body
-        ? interpolateTemplate(templates.unlocked_delivery.body, {
-            name,
-            role: targetRole,
-            score,
-            reportUrl,
-          })
-        : `Hi ${name}, your Crafture Career GPS Full Assessment Report and ATS-Optimized Resume (.docx) for ${targetRole}${score ? ` (Score: ${score}/100)` : ''} are now unlocked!\n\nView your full report: ${reportUrl}\n\nLet us know if you would like to schedule a 1:1 strategy walkthrough.`;
-      return `${base}${prepSuffix}`;
+      return (
+        templates.unlocked_delivery?.body
+          ? interpolateTemplate(templates.unlocked_delivery.body, {
+              name,
+              role: targetRole,
+              score,
+              reportUrl,
+            })
+          : `Hi ${name}, your Crafture Career GPS Full Assessment Report and ATS-Optimized Resume (.docx) for ${targetRole}${score ? ` (Score: ${score}/100)` : ''} are now unlocked!\n\nView your full report: ${reportUrl}\n\nLet us know if you would like to schedule a 1:1 strategy walkthrough.`
+      );
     }
     if (hasReport) {
-      return `Hi ${name}, your Crafture Career GPS Full Assessment Report for ${targetRole}${score ? ` (Score: ${score}/100)` : ''} is now unlocked!\n\nView your full report: ${reportUrl}${prepSuffix}\n\nLet us know if you would like to schedule a 1:1 strategy walkthrough.`;
+      return `Hi ${name}, your Crafture Career GPS Full Assessment Report for ${targetRole}${score ? ` (Score: ${score}/100)` : ''} is now unlocked!\n\nView your full report: ${reportUrl}\n\nLet us know if you would like to schedule a 1:1 strategy walkthrough.`;
     }
     if (hasResume) {
-      return `Hi ${name}, your ATS-optimized tailored resume (.docx) for ${targetRole}${score ? ` (Score: ${score}/100)` : ''} is ready and attached.${prepSuffix}\n\nLet us know if you would like to schedule a 1:1 strategy walkthrough.`;
+      return `Hi ${name}, your ATS-optimized tailored resume (.docx) for ${targetRole}${score ? ` (Score: ${score}/100)` : ''} is ready and attached.\n\nLet us know if you would like to schedule a 1:1 strategy walkthrough.`;
     }
     return `Hi ${name}, here are your updated Career GPS documents for ${targetRole}.`;
   }
 
-  const [message, setMessage] = useState(() =>
-    buildDefaultMessage(
-      true,
-      true,
-      Boolean(candidate?.interviewPrepDoc && candidate.interviewPrepDoc.status !== 'not_generated'),
-      'full'
-    )
-  );
+  const [message, setMessage] = useState(() => buildDefaultMessage(true, true));
   const [sending, setSending] = useState(false);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
-  /* V2 ship gate: known upfront from the dossier, or learned from a 409. */
-  const [serverShipGate, setServerShipGate] = useState(null);
-  const [overrideShipGate, setOverrideShipGate] = useState(false);
-  const knownShipGate = normalizeShipGate(candidate);
-  const shipGate = serverShipGate?.present ? serverShipGate : knownShipGate;
-  const shipGateBlocked = shipGate.present && shipGate.blocked;
-  const prep = prepDisplay(candidate?.v2?.prep);
-  const prepSource = prepDocSourceLabel(candidate?.interviewPrepDoc, candidate?.v2);
-
-  function handleDeliveryModeChange(mode) {
-    setDeliveryMode(mode);
-    if (mode === 'prep_doc_only') {
-      setIncludeReport(false);
-      setAttachDocx(false);
-      setIncludePrepDoc(true);
-      setMessage(buildDefaultMessage(false, false, true, 'prep_doc_only'));
-    } else {
-      const hasPrep = Boolean(
-        candidate?.interviewPrepDoc && candidate.interviewPrepDoc.status !== 'not_generated'
-      );
-      setIncludeReport(true);
-      setAttachDocx(true);
-      setIncludePrepDoc(hasPrep);
-      setMessage(buildDefaultMessage(true, true, hasPrep, 'full'));
-    }
-  }
 
   function handlePreset(preset) {
-    setDeliveryMode('full');
     if (preset === 'both') {
       setIncludeReport(true);
       setAttachDocx(true);
-      setMessage(buildDefaultMessage(true, true, includePrepDoc, 'full'));
+      setMessage(buildDefaultMessage(true, true));
     } else if (preset === 'report') {
       setIncludeReport(true);
       setAttachDocx(false);
-      setMessage(buildDefaultMessage(true, false, includePrepDoc, 'full'));
+      setMessage(buildDefaultMessage(true, false));
     } else if (preset === 'resume') {
       setIncludeReport(false);
       setAttachDocx(true);
-      setMessage(buildDefaultMessage(false, true, includePrepDoc, 'full'));
+      setMessage(buildDefaultMessage(false, true));
     }
   }
 
   function handleToggleReport(checked) {
-    setDeliveryMode('full');
     setIncludeReport(checked);
-    setMessage(buildDefaultMessage(checked, attachDocx, includePrepDoc, 'full'));
+    if (!checked && attachDocx) {
+      handlePreset('resume');
+    } else if (checked && !attachDocx) {
+      handlePreset('report');
+    } else if (checked && attachDocx) {
+      handlePreset('both');
+    }
   }
 
   function handleToggleResume(checked) {
-    setDeliveryMode('full');
     setAttachDocx(checked);
-    setMessage(buildDefaultMessage(includeReport, checked, includePrepDoc, 'full'));
-  }
-
-  function handleTogglePrepDoc(checked) {
-    setIncludePrepDoc(checked);
-    setMessage(buildDefaultMessage(includeReport, attachDocx, checked, deliveryMode));
+    if (!checked && includeReport) {
+      handlePreset('report');
+    } else if (checked && !includeReport) {
+      handlePreset('resume');
+    } else if (checked && includeReport) {
+      handlePreset('both');
+    }
   }
 
   const waDirectUrl = normalizeWhatsAppUrl(phone, message);
@@ -183,56 +144,39 @@ export default function DeliveryModal({ candidate, onClose, onDelivered }) {
 
   async function handleSend(e) {
     e.preventDefault();
-    if (!includeReport && !attachDocx && !includePrepDoc) {
-      setError('Select at least one attachment: Full Report, Updated Resume, or Prep Doc.');
+    if (!includeReport && !attachDocx) {
+      setError('Select at least one attachment: Full Report or Updated Resume.');
       return;
     }
     if (!sendEmail && !sendWhatsApp) {
       setError('Select at least one channel: Email or WhatsApp.');
       return;
     }
-    /* Quality flag only — delivery allowed, send is never blocked here. */
     setError('');
     setSuccess('');
     setSending(true);
     try {
       const leadId = candidate?._id || candidate?.id;
-      const isPrepOnly = deliveryMode === 'prep_doc_only';
-      await api.deliverFullReport(leadId, {
+      await api.deliverLead(leadId, {
         channels: [
           ...(sendEmail ? ['email'] : []),
           ...(sendWhatsApp ? ['whatsapp'] : []),
         ],
-        includeReport: isPrepOnly ? false : includeReport,
-        attachDocx: isPrepOnly ? false : attachDocx,
-        includeResume: isPrepOnly ? false : attachDocx,
-        includeUpdatedDocx: isPrepOnly ? false : attachDocx,
-        includePrepDoc: isPrepOnly ? true : includePrepDoc,
-        prepDocOnly: isPrepOnly,
+        includeReport,
+        attachDocx,
+        includeResume: attachDocx,
+        includeUpdatedDocx: attachDocx,
         message,
         email,
         phone,
-        reportUrl: !isPrepOnly && includeReport ? reportUrl : '',
-        ...(shipGateBlocked && overrideShipGate
-          ? { overrideShipGate: true }
-          : {}),
+        reportUrl: includeReport ? reportUrl : '',
       });
       setSuccess('Delivery triggered via backend.');
       toast.success(`Full report & assets dispatched for ${name}!`, 'Delivery Dispatched');
       onDelivered?.();
     } catch (err) {
-      const gateFromServer = shipGateFromError(err);
-      if (err?.status === 409 && gateFromServer.present) {
-        /* Backend refused: show reasons inline, require explicit override. */
-        setServerShipGate(gateFromServer);
-        setOverrideShipGate(false);
-        setError(
-          'Server returned 409. Review the reasons below, then send again — delivery is allowed.'
-        );
-      } else {
-        setError(err.message || 'Failed to trigger delivery.');
-        toast.error(err.message || 'Failed to trigger delivery.', 'Delivery Error');
-      }
+      setError(err.message || 'Failed to trigger delivery.');
+      toast.error(err.message || 'Failed to trigger delivery.', 'Delivery Error');
     } finally {
       setSending(false);
     }
@@ -288,78 +232,6 @@ export default function DeliveryModal({ candidate, onClose, onDelivered }) {
             </div>
           )}
 
-          <p className="rounded-lg bg-[#F8FAFC] px-3 py-2 text-[11px] leading-relaxed text-slate-500">
-            Flow: 50% teaser → full report unlocks free after WhatsApp/call
-            booking. The candidate never downloads the rewritten resume —
-            admin sends the free ATS resume + prep doc after booking.
-          </p>
-
-          {shipGateBlocked && (
-            <div
-              role="alert"
-              className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5"
-            >
-              <div className="flex items-center gap-2 text-xs font-semibold text-amber-800">
-                <ShieldAlert className="h-4 w-4 shrink-0 text-amber-600" />
-                Needs review — delivery allowed
-              </div>
-              {shipGate.reasons.length > 0 ? (
-                <ul className="list-disc space-y-0.5 pl-9 text-xs text-amber-800">
-                  {shipGate.reasons.map((reason, i) => (
-                    <li key={i}>{reason}</li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="pl-6 text-xs text-amber-700">
-                  No reasons returned — check the V2 Review tab in the dossier.
-                </p>
-              )}
-              <label className="flex cursor-pointer items-start gap-2 pl-6 text-xs font-medium text-amber-900">
-                <input
-                  type="checkbox"
-                  checked={overrideShipGate}
-                  onChange={(e) => setOverrideShipGate(e.target.checked)}
-                  className="mt-0.5 accent-rose-600"
-                />
-                <span>
-                  I reviewed the quality-flag reasons (optional — delivery
-                  is allowed either way).
-                </span>
-              </label>
-            </div>
-          )}
-
-          {/* Delivery Mode Segmented Toggle */}
-          <div className="space-y-1.5">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-              Delivery Mode
-            </span>
-            <div className="grid grid-cols-2 gap-1.5 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-1">
-              <button
-                type="button"
-                onClick={() => handleDeliveryModeChange('full')}
-                className={`cursor-pointer rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
-                  deliveryMode === 'full'
-                    ? 'bg-[#15803D] font-semibold text-white shadow-xs'
-                    : 'text-slate-600 hover:bg-white hover:text-[#0F172A]'
-                }`}
-              >
-                Full Package (Report + Resume)
-              </button>
-              <button
-                type="button"
-                onClick={() => handleDeliveryModeChange('prep_doc_only')}
-                className={`cursor-pointer rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
-                  deliveryMode === 'prep_doc_only'
-                    ? 'bg-[#15803D] font-semibold text-white shadow-xs'
-                    : 'text-slate-600 hover:bg-white hover:text-[#0F172A]'
-                }`}
-              >
-                Prep Doc Only
-              </button>
-            </div>
-          </div>
-
           {/* Channels */}
           <div className="grid grid-cols-2 gap-2.5">
             <label className="flex cursor-pointer items-center gap-2.5 rounded-lg border border-[#E2E8F0] p-3 hover:bg-slate-50">
@@ -403,130 +275,90 @@ export default function DeliveryModal({ candidate, onClose, onDelivered }) {
               <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                 Delivery Content
               </span>
-              {deliveryMode === 'full' && (
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => handlePreset('both')}
-                    className={`cursor-pointer rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors ${
-                      activePreset === 'both'
-                        ? 'bg-[#15803D] font-semibold text-white shadow-xs'
-                        : 'border border-[#E2E8F0] bg-white text-slate-600 hover:bg-slate-50'
-                    }`}
-                  >
-                    Both
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handlePreset('report')}
-                    className={`cursor-pointer rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors ${
-                      activePreset === 'report'
-                        ? 'bg-[#15803D] font-semibold text-white shadow-xs'
-                        : 'border border-[#E2E8F0] bg-white text-slate-600 hover:bg-slate-50'
-                    }`}
-                  >
-                    Report Only
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handlePreset('resume')}
-                    className={`cursor-pointer rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors ${
-                      activePreset === 'resume'
-                        ? 'bg-[#15803D] font-semibold text-white shadow-xs'
-                        : 'border border-[#E2E8F0] bg-white text-slate-600 hover:bg-slate-50'
-                    }`}
-                  >
-                    Resume Only
-                  </button>
-                </div>
-              )}
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => handlePreset('both')}
+                  className={`cursor-pointer rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                    activePreset === 'both'
+                      ? 'bg-[#15803D] font-semibold text-white shadow-xs'
+                      : 'border border-[#E2E8F0] bg-white text-slate-600 hover:bg-slate-50'
+                  }`}
+                >
+                  Both
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handlePreset('report')}
+                  className={`cursor-pointer rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                    activePreset === 'report'
+                      ? 'bg-[#15803D] font-semibold text-white shadow-xs'
+                      : 'border border-[#E2E8F0] bg-white text-slate-600 hover:bg-slate-50'
+                  }`}
+                >
+                  Report Only
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handlePreset('resume')}
+                  className={`cursor-pointer rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                    activePreset === 'resume'
+                      ? 'bg-[#15803D] font-semibold text-white shadow-xs'
+                      : 'border border-[#E2E8F0] bg-white text-slate-600 hover:bg-slate-50'
+                  }`}
+                >
+                  Resume Only
+                </button>
+              </div>
             </div>
 
-            {deliveryMode === 'full' && (
-              <div className="grid gap-2 sm:grid-cols-2">
-                <label
-                  className={`flex cursor-pointer items-center gap-2.5 rounded-lg border p-2.5 transition-colors ${
-                    includeReport
-                      ? 'border-emerald-200 bg-emerald-50/50 text-[#0F172A]'
-                      : 'border-[#E2E8F0] bg-white text-slate-500 hover:bg-slate-50'
-                  }`}
-                >
-                  <input
-                    type="checkbox"
-                    checked={includeReport}
-                    onChange={(e) => handleToggleReport(e.target.checked)}
-                    className="accent-[#15803D]"
-                  />
-                  <div className="min-w-0 text-xs">
-                    <div className="font-medium text-[#0F172A]">
-                      Include Full Report (Link + PDF)
-                    </div>
-                    <div className="truncate text-[11px] text-slate-500">
-                      Live candidate report link
-                    </div>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <label
+                className={`flex cursor-pointer items-center gap-2.5 rounded-lg border p-2.5 transition-colors ${
+                  includeReport
+                    ? 'border-emerald-200 bg-emerald-50/50 text-[#0F172A]'
+                    : 'border-[#E2E8F0] bg-white text-slate-500 hover:bg-slate-50'
+                }`}
+              >
+                <input
+                  type="checkbox"
+                  checked={includeReport}
+                  onChange={(e) => handleToggleReport(e.target.checked)}
+                  className="accent-[#15803D]"
+                />
+                <div className="min-w-0 text-xs">
+                  <div className="font-medium text-[#0F172A]">
+                    Include Full Report (Link + PDF)
                   </div>
-                </label>
-
-                <label
-                  className={`flex cursor-pointer items-center gap-2.5 rounded-lg border p-2.5 transition-colors ${
-                    attachDocx
-                      ? 'border-emerald-200 bg-emerald-50/50 text-[#0F172A]'
-                      : 'border-[#E2E8F0] bg-white text-slate-500 hover:bg-slate-50'
-                  }`}
-                >
-                  <input
-                    type="checkbox"
-                    checked={attachDocx}
-                    onChange={(e) => handleToggleResume(e.target.checked)}
-                    className="accent-[#15803D]"
-                  />
-                  <div className="min-w-0 text-xs">
-                    <div className="font-medium text-[#0F172A]">
-                      Attach Updated ATS Resume (.docx)
-                    </div>
-                    <div className="truncate text-[11px] text-slate-500">
-                      Generated Word document
-                    </div>
+                  <div className="truncate text-[11px] text-slate-500">
+                    Live candidate report link
                   </div>
-                </label>
-              </div>
-            )}
+                </div>
+              </label>
 
-            <label
-              className={`flex cursor-pointer items-center gap-2.5 rounded-lg border p-2.5 transition-colors ${
-                includePrepDoc
-                  ? 'border-emerald-200 bg-emerald-50/50 text-[#0F172A]'
-                  : 'border-[#E2E8F0] bg-white text-slate-500 hover:bg-slate-50'
-              }`}
-            >
-              <input
-                type="checkbox"
-                checked={includePrepDoc}
-                disabled={deliveryMode === 'prep_doc_only'}
-                onChange={(e) => handleTogglePrepDoc(e.target.checked)}
-                className="accent-[#15803D]"
-              />
-              <div className="min-w-0 text-xs">
-                <div className="flex flex-wrap items-center gap-1.5 font-medium text-[#0F172A]">
-                  Include Interview Prep Doc (.pdf)
-                  {prepSource && <Badge tone="sky">{prepSource}</Badge>}
-                  {prep.present && prep.status && (
-                    <Badge tone={prep.status === 'blocked' ? 'rose' : 'neutral'}>
-                      {prep.statusLabel}
-                    </Badge>
-                  )}
+              <label
+                className={`flex cursor-pointer items-center gap-2.5 rounded-lg border p-2.5 transition-colors ${
+                  attachDocx
+                    ? 'border-emerald-200 bg-emerald-50/50 text-[#0F172A]'
+                    : 'border-[#E2E8F0] bg-white text-slate-500 hover:bg-slate-50'
+                }`}
+              >
+                <input
+                  type="checkbox"
+                  checked={attachDocx}
+                  onChange={(e) => handleToggleResume(e.target.checked)}
+                  className="accent-[#15803D]"
+                />
+                <div className="min-w-0 text-xs">
+                  <div className="font-medium text-[#0F172A]">
+                    Attach Updated ATS Resume (.docx)
+                  </div>
+                  <div className="truncate text-[11px] text-slate-500">
+                    Generated Word document
+                  </div>
                 </div>
-                <div className="truncate text-[11px] text-slate-500">
-                  Attach custom Interview Defense &amp; Prep Doc PDF
-                  {prep.present && prep.suggestedMetricCount !== null
-                    ? ` · ${prep.suggestedMetricCount} suggested metrics`
-                    : ''}
-                  {prep.present && prep.prepCardCount !== null
-                    ? ` · ${prep.prepCardCount} prep cards`
-                    : ''}
-                </div>
-              </div>
-            </label>
+              </label>
+            </div>
           </div>
 
           {/* Message Template */}
@@ -589,7 +421,7 @@ export default function DeliveryModal({ candidate, onClose, onDelivered }) {
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E2E8F0] pt-4">
             {waDirectUrl ? (
               <a
-                href={waDirectUrl}
+                href={safeHref(waDirectUrl)}
                 target="_blank"
                 rel="noreferrer"
                 className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 text-xs font-medium text-emerald-700 hover:bg-emerald-100"
@@ -607,11 +439,10 @@ export default function DeliveryModal({ candidate, onClose, onDelivered }) {
               </Button>
               <Button
                 type="submit"
-                variant="primary"
                 disabled={
                   sending ||
                   (!sendEmail && !sendWhatsApp) ||
-                  (!includeReport && !attachDocx && !includePrepDoc)
+                  (!includeReport && !attachDocx)
                 }
               >
                 <Send className="h-3.5 w-3.5" />

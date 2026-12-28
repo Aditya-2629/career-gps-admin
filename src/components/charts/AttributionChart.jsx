@@ -1,4 +1,7 @@
 import React from 'react';
+// Round68: array naam/label asal fake nahi — string-only.
+const s68=(v)=>typeof v==='string'?v:'';
+
 import {
   ResponsiveContainer,
   BarChart,
@@ -11,12 +14,13 @@ import {
 import { Share2 } from 'lucide-react';
 import { Surface, EmptyState, Skeleton } from '../ui/Primitives';
 import { formatNumber, formatPct } from '../../lib/format';
+import { chartNumber } from '../../lib/chartNumbers';
 
 function AttributionTooltip({ active, payload, label }) {
   if (!active || !payload?.length) return null;
   return (
     <div className="rounded-lg border border-[#152E22] bg-[#0B1A13] px-3 py-2 text-xs text-white shadow-xl">
-      <div className="mb-1 font-medium text-slate-300">{label}</div>
+      <div className="mb-1 font-medium text-slate-300">{s68(label)}</div>
       {payload.map((entry) => (
         <div
           key={entry.dataKey}
@@ -27,7 +31,7 @@ function AttributionTooltip({ active, payload, label }) {
               className="h-2 w-2 rounded-full"
               style={{ backgroundColor: entry.color }}
             />
-            {entry.name}
+            {s68(entry.name)}
           </span>
           <span className="font-mono-num font-semibold">
             {formatNumber(entry.value)}
@@ -48,18 +52,20 @@ export default function AttributionChart({ data = [], loading = false }) {
     );
   }
 
-  const rows = (Array.isArray(data) ? data : []).map((d) => {
-    const visits = Number(d.visits ?? d.sessions ?? 0);
-    const leads = Number(d.leads ?? d.completed ?? 0);
-    const callsBooked = Number(d.callsBooked ?? d.booked ?? 0);
+  // Round62: source ['LinkedIn'] array asal channel fake + null row crash
+  const s62=(v)=>typeof v==='string'&&v.trim()?v.trim():''
+  const rows = (Array.isArray(data) ? data : []).map((raw) => { const d=raw&&typeof raw==='object'&&!Array.isArray(raw)?raw:{};
+    const visits = chartNumber(d.visits ?? d.sessions ?? 0);
+    const leads = chartNumber(d.leads ?? d.completed ?? 0);
+    const callsBooked = chartNumber(d.callsBooked ?? d.booked ?? 0);
     const convPct =
       d.conversionPct != null
-        ? Number(d.conversionPct)
+        ? chartNumber(d.conversionPct)
         : visits > 0
           ? (callsBooked / visits) * 100
           : 0;
     return {
-      source: d.source || d.utmSource || d._id || 'Direct',
+      source: s62(d.source) || s62(d.utmSource) || s62(d._id) || 'Direct',
       visits,
       leads,
       callsBooked,

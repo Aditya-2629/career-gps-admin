@@ -4,6 +4,8 @@ import { motion } from 'framer-motion';
 /**
  * Smooth mount / route content animation wrapper.
  */
+// Round71: array className React render se asal class fake — s71 guard.
+const s71 = (v) => (typeof v === 'string' ? v : '');
 export default function AnimatedContent({
   children,
   className = '',
@@ -21,7 +23,7 @@ export default function AnimatedContent({
         delay,
         ease: [0.16, 1, 0.3, 1], // snappy spring-like cubic bezier
       }}
-      className={className}
+      className={s71(className)}
       {...props}
     >
       {children}

@@ -21,8 +21,11 @@ export function getFxRate() {
 
 /** Push a new rate to all subscribed components */
 export function setFxRate(rate) {
-  const r = Number(rate);
-  if (!Number.isFinite(r) || r <= 0) return;
+  // Round49: [95] array Number() se 95 ban ke rate set kar deta tha.
+  const r = typeof rate === 'number' ? rate
+    : (typeof rate === 'string' && /^\d+(\.\d+)?$/.test(rate.trim()) ? Number(rate.trim()) : NaN);
+  // Round39: 0.001 / 100000 rate saari ₹ costing jhoothi kar deta tha.
+  if (!Number.isFinite(r) || r < 20 || r > 300) return;
   _rate = r;
   _listeners.forEach((fn) => fn(_rate));
 }

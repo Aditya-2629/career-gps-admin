@@ -1,6 +1,53 @@
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 
+// Round43: garbage score/date/yoe/pct admin PDF mein fake number ban
+// jaata tha — score true -> "true/100", 150 -> "150/100", invalid date
+// -> "Invalid Date", NaN yoe -> "NaN YOE", object jdMatch ->
+// "[object Object]%". Sirf asal band-wala number; baaki honest dash.
+export function safeScoreText(v) {
+  const n = typeof v === 'number' ? v
+    : typeof v === 'string' && /^\d+(\.\d+)?$/.test(v.trim()) ? Number(v.trim()) : NaN;
+  return Number.isFinite(n) && n >= 0 && n <= 100 ? `${Math.round(n)}/100` : '—';
+}
+export function safeYoeText(v) {
+  if (typeof v === 'number') {
+    return Number.isFinite(v) && v >= 0 && v <= 60 ? `${v} YOE` : 'Not provided';
+  }
+  const s = typeof v === 'string' ? v.trim() : '';
+  // Round51: yoe 'abc'/'72' as-is chhapta tha — sirf band-wala number
+  // ya asal band text ('3-5 years' / '5+ YOE'), baaki honest.
+  const num = s.match(/^(\d+(?:\.\d+)?)(?:\s*(?:years?|yrs?|yoe))?$/i);
+  if (num) return Number(num[1]) <= 60 ? `${num[1]} YOE` : 'Not provided';
+  return (/^\d+\s*(?:[-–]|to)\s*\d+\s*(?:years?|yrs?|yoe)$/i.test(s) || /^\d+\+\s*(?:years?|yrs?|yoe)$/i.test(s)) && s.length <= 20
+    ? s : 'Not provided';
+}
+export function safePctText(v) {
+  if (typeof v === 'number') {
+    return Number.isFinite(v) && v >= 0 && v <= 100 ? `${Math.round(v)}%` : 'Not provided';
+  }
+  const s = typeof v === 'string' ? v.trim() : '';
+  if (/^\d+(\.\d+)?%$/.test(s)) {
+    const n = Number(s.slice(0, -1));
+    return n <= 100 ? s : 'Not provided';
+  }
+  // Asal band text ("50%–79% (Moderately Targeted)") salamat.
+  // Round51: 'abc%def' band ban ke chhapta tha — band sirf number se shuru.
+  return /^\d+(?:\.\d+)?\s*%\s*[-–]\s*\d+(?:\.\d+)?\s*%/.test(s)
+    && !/nan|infinity|\[object/i.test(s) ? s.slice(0, 80) : 'Not provided';
+}
+export function safeDateText(v) {
+  // Round48: true -> "Jan 1, 1970", [date] -> asal date ban jaata tha.
+  // Round51: number 72 -> 1970, string '72' -> 1972 fake date — number
+  // sirf asal epoch-ms band (2000-2100), string sirf date-shaped.
+  const ok48 = (typeof v === 'string' && /\d{4}|\d{1,2}[/-]\d{1,2}[/-]\d{2,4}/.test(v.trim()))
+    || (typeof v === 'number' && Number.isFinite(v) && v >= 946684800000 && v <= 4102444800000)
+    || v instanceof Date;
+  const d = ok48 ? new Date(v) : null;
+  const use = d && !Number.isNaN(d.getTime()) ? d : new Date();
+  return use.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
+}
+
 function isNonEmpty(v) {
   if (v === undefined || v === null) return false;
   if (Array.isArray(v)) return v.some((item) => isNonEmpty(item));
@@ -31,11 +78,16 @@ function deepPick(sources, ...keys) {
   return null;
 }
 
-function formatText(val) {
+// Round48: object value JSON.stringify/"[object Object]" ban ke admin PDF
+// mein chhapta tha — sirf asal string label, baaki honest 'Not provided'.
+const str48 = (v) => (typeof v === 'string' ? v.trim() : '');
+export function formatText(val) {
   if (!isNonEmpty(val)) return 'Not provided';
   if (Array.isArray(val)) {
     const joined = val
-      .map((v) => (typeof v === 'object' && v !== null ? v.name || v.skill || v.label || v.title || JSON.stringify(v) : String(v)))
+      .map((v) => (typeof v === 'object' && v !== null
+        ? str48(v.name) || str48(v.skill) || str48(v.label) || str48(v.title)
+        : typeof v === 'string' || typeof v === 'number' ? String(v) : ''))
       .map((s) => s.trim())
       .filter(Boolean)
       .join(', ');
@@ -43,8 +95,9 @@ function formatText(val) {
   }
   if (typeof val === 'boolean') return val ? 'Yes' : 'No';
   if (typeof val === 'object') {
-    const str = val.label || val.title || val.name || val.text || val.summary || val.verdict;
-    return str ? String(str).trim() : JSON.stringify(val);
+    const str = str48(val.label) || str48(val.title) || str48(val.name)
+      || str48(val.text) || str48(val.summary) || str48(val.verdict);
+    return str || 'Not provided';
   }
   const s = String(val).trim();
   return s || 'Not provided';
@@ -69,12 +122,12 @@ function formatRoles(ep, resumeJson) {
     .map((item) => {
       if (typeof item === 'string') return item.trim();
       if (!item || typeof item !== 'object') return '';
-      const title = item.title || item.role || item.position || '';
-      const company = item.company || item.employer || item.companyName || '';
+      const title = str48(item.title) || str48(item.role) || str48(item.position);
+      const company = str48(item.company) || str48(item.employer) || str48(item.companyName);
       const dates =
-        item.dates ||
-        item.duration ||
-        [item.startDate, item.endDate || (item.current ? 'Present' : '')].filter(Boolean).join(' – ');
+        str48(item.dates) ||
+        str48(item.duration) ||
+        [str48(item.startDate), str48(item.endDate) || (item.current ? 'Present' : '')].filter(Boolean).join(' – ');
       const base = [title, company].filter(Boolean).join(' @ ');
       return dates ? `${base} (${dates})` : base;
     })
@@ -92,9 +145,11 @@ function formatEducation(ep, resumeJson) {
     .map((edu) => {
       if (typeof edu === 'string') return edu.trim();
       if (!edu || typeof edu !== 'object') return '';
-      const deg = edu.degree || edu.program || edu.title || '';
-      const inst = edu.institution || edu.school || edu.university || '';
-      const yr = edu.graduationYear || edu.year || edu.dates || '';
+      const deg = str48(edu.degree) || str48(edu.program) || str48(edu.title);
+      const inst = str48(edu.institution) || str48(edu.school) || str48(edu.university);
+      const yr = str48(edu.graduationYear)
+        || (typeof edu.year === 'number' ? String(edu.year) : str48(edu.year))
+        || str48(edu.dates);
       return [deg, inst, yr].filter(Boolean).join(' — ');
     })
     .filter(Boolean);
@@ -118,8 +173,8 @@ function formatSkills(ep, dossier, resumeJson) {
       .flatMap((s) => {
         if (typeof s === 'string') return [s.trim()];
         if (s && typeof s === 'object') {
-          if (Array.isArray(s.items || s.skills)) return (s.items || s.skills).map((x) => String(x).trim());
-          return [String(s.name || s.skill || '').trim()];
+          if (Array.isArray(s.items || s.skills)) return (s.items || s.skills).map((x) => str48(x));
+          return [str48(s.name) || str48(s.skill)];
         }
         return [];
       })
@@ -128,8 +183,8 @@ function formatSkills(ep, dossier, resumeJson) {
   }
   if (typeof raw === 'object') {
     const items = Object.values(raw)
-      .flatMap((v) => (Array.isArray(v) ? v : String(v || '').split(',')))
-      .map((s) => String(s).trim())
+      .flatMap((v) => (Array.isArray(v) ? v : str48(v).split(',')))
+      .map((s) => str48(s))
       .filter(Boolean);
     return items.length > 0 ? items.slice(0, 20).join(', ') : 'Not provided';
   }
@@ -166,22 +221,14 @@ export function downloadQuestionnairePdf(dossier = {}) {
   const targetRole = formatText(deepPick(qSources, 'targetRole', 'role', 'jobTitle'));
 
   const rawSelfExp = deepPick(qSources, 'experience', 'experienceYears', 'yoe', 'yearsOfExperience');
-  const selfExp = isNonEmpty(rawSelfExp)
-    ? typeof rawSelfExp === 'number'
-      ? `${rawSelfExp} YOE`
-      : String(rawSelfExp)
-    : 'Not provided';
+  const selfExp = safeYoeText(rawSelfExp);
 
   const qLocation = formatText(deepPick(qSources, 'location', 'city', 'country', 'currentLocation'));
   const visaAuth = formatText(deepPick(qSources, 'visaStatus', 'visa', 'workAuth', 'workAuthorization'));
   const linkedinUrl = formatText(deepPick(qSources, 'linkedinUrl', 'linkedin', 'linkedinProfile'));
 
   const rawJdMatch = deepPick(qSources, 'jdMatch', 'jdMatchPct', 'jdMatchPercentage', 'targetedMatchPct', 'jdAlignment');
-  const jdMatch = isNonEmpty(rawJdMatch)
-    ? String(rawJdMatch).includes('%')
-      ? String(rawJdMatch)
-      : `${rawJdMatch}%`
-    : 'Not provided';
+  const jdMatch = safePctText(rawJdMatch);
 
   const searchMethods = formatText(deepPick(qSources, 'jobSearchMethods', 'searchMethods', 'jobChannels', 'channels'));
   const externalHelp = formatText(deepPick(qSources, 'externalHelp', 'consultancy', 'usingConsultancy', 'agencyHelp'));
@@ -206,11 +253,7 @@ export function downloadQuestionnairePdf(dossier = {}) {
   const extSources = [ep, resumeJson, dossier, lead];
   const extLocation = formatText(deepPick(extSources, 'location', 'city', 'country', 'currentLocation'));
   const rawExtYoe = deepPick(extSources, 'totalYoe', 'totalExperienceYears', 'yoe', 'experienceYears');
-  const extYoe = isNonEmpty(rawExtYoe)
-    ? typeof rawExtYoe === 'number'
-      ? `${rawExtYoe} YOE`
-      : String(rawExtYoe)
-    : 'Not provided';
+  const extYoe = safeYoeText(rawExtYoe);
   const inferredSpec = formatText(
     deepPick(extSources, 'inferredSpecialization', 'specialization', 'domain', 'archetype', 'primaryRole', 'targetRole')
   );
@@ -218,7 +261,7 @@ export function downloadQuestionnairePdf(dossier = {}) {
   const education = formatEducation(ep, resumeJson);
   const topSkills = formatSkills(ep, dossier, resumeJson);
 
-  const score = lead.overallScore ?? lead.score ?? lead.atsScore ?? dossier?.overallScore ?? '—';
+  const score = safeScoreText(lead.overallScore ?? lead.score ?? lead.atsScore ?? dossier?.overallScore);
   const detectedPhase = formatText(
     ep?.detectedPhase ||
       dossier?.funnelDiagnosis?.phaseName ||
@@ -242,9 +285,7 @@ export function downloadQuestionnairePdf(dossier = {}) {
   );
 
   const rawDate = lead.createdAt || dossier?.createdAt;
-  const assessmentDate = rawDate
-    ? new Date(rawDate).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' })
-    : new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
+  const assessmentDate = safeDateText(rawDate);
 
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   const pageWidth = doc.internal.pageSize.getWidth();
@@ -263,7 +304,7 @@ export function downloadQuestionnairePdf(dossier = {}) {
 
   doc.setTextColor(255, 255, 255);
   doc.setFontSize(14);
-  doc.text(fullName === 'Not provided' ? 'Candidate Inputs Summary' : fullName, 14, 19);
+  doc.text(fullName === 'Not provided' ? 'Candidate Inputs Summary' : fullName.slice(0, 80), 14, 19);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
@@ -275,7 +316,7 @@ export function downloadQuestionnairePdf(dossier = {}) {
     { maxWidth: pageWidth - 28 }
   );
   doc.text(
-    `Date: ${assessmentDate}   |   Career Health Score: ${score}/100   |   Detected Phase: ${detectedPhase}`,
+    `Date: ${assessmentDate}   |   Career Health Score: ${score}   |   Detected Phase: ${detectedPhase}`,
     14,
     30.5,
     { maxWidth: pageWidth - 28 }
@@ -362,7 +403,7 @@ export function downloadQuestionnairePdf(dossier = {}) {
   const safeName =
     (fullName === 'Not provided' ? 'Candidate' : fullName)
       .replace(/[^a-zA-Z0-9_-]+/g, '_')
-      .replace(/^_+|_+$/g, '') || 'Candidate';
+      .replace(/^_+|_+$/g, '').slice(0, 60) || 'Candidate';
 
   doc.save(`Candidate_Inputs_${safeName}.pdf`);
 }

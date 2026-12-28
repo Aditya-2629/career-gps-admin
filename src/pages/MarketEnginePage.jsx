@@ -28,45 +28,60 @@ import {
   ErrorBanner,
 } from '../components/ui/Primitives';
 import KeyPoolMatrix from '../components/telemetry/KeyPoolMatrix';
+import {
+  SpecializationTag,
+  GateChip,
+  RelevantJdCount,
+  PoolViewNote,
+} from '../components/market/SpecializationTag';
+import { specializationOf, relevantJdCount, totalJdCount } from '../lib/bucketMeta';
 import { useToast } from '../components/ui/ToastProvider';
+import { chartNumber } from '../lib/chartNumbers'; // Round57 array/true JD-count/weight fake nahi
+const s66 = (v) => (typeof v === 'string' ? v : ''); // Round66: array role/label/skill React-render se asal fake nahi
+const s74 = (v) => (typeof v === 'string' ? v : ''); // Round74: array skill name .toLowerCase crash nahi
 
 // Tier is weight-derived (task spec): Core >= 12%, Supporting 5–11%, Bonus < 5%.
 function tierFor(weight) {
-  const w = Number(weight) || 0;
+  const w = chartNumber(weight);
   if (w >= 12) return 'Core';
   if (w >= 5) return 'Supporting';
   return 'Bonus';
 }
 
 function normalizeSkill(item, totalJds) {
-  const jdCount = Number(
+  const jdCount = chartNumber(
     item.jdCount ?? item.count ?? item.occurrences ?? item.frequency ?? 0
   );
   const rawWeight =
     item.weight ?? item.weightage ?? item.pct ?? item.percentage ?? item.score;
   const weight =
     rawWeight !== undefined && rawWeight !== null
-      ? Number(rawWeight)
+      ? chartNumber(rawWeight)
       : totalJds > 0 && jdCount > 0
         ? Math.round((jdCount / totalJds) * 100)
         : 0;
   return {
-    name: item.name || item.skill || item.skillName || '',
+    name: s66(item.name) || s66(item.skill) || s66(item.skillName),
     category: tierFor(weight),
     weight,
     jdCount,
-    totalJds: Number(item.totalJds ?? totalJds),
+    totalJds: chartNumber(item.totalJds ?? totalJds),
   };
 }
 
 function bucketKeyOf(b) {
-  return b.bucketKey || b.key || b._id;
+  // Round49: object/array/true key "[object Object]" identity banta tha.
+  for (const v of [b?.bucketKey, b?.key, b?._id]) {
+    if (typeof v === 'string' && v) return v;
+  }
+  return '';
 }
 
 function yoeOf(b) {
   const direct =
     b.experienceBucket || b.expTier || b.yoeRange || b.experience || b.yoe || '';
-  if (direct) return String(direct);
+  if (typeof direct === 'string' && direct) return direct;
+  if (typeof direct === 'number' && Number.isFinite(direct)) return String(direct);
   const key = String(bucketKeyOf(b) || '');
   const parts = key.split('::');
   return parts.length > 1 ? parts[parts.length - 1] : '';
@@ -165,7 +180,7 @@ export default function MarketEnginePage() {
               if (!key) return;
               try {
                 const res = await api.getBucketSkills(key);
-                const totalJds = Number(
+                const totalJds = chartNumber(
                   res?.totalJds ?? b.jobCount ?? b.jdCount ?? 0
                 );
                 const raw =
@@ -229,7 +244,7 @@ export default function MarketEnginePage() {
         }
         if (skillsRes.status === 'fulfilled') {
           const bucket = buckets.find((b) => bucketKeyOf(b) === bucketKey);
-          const totalJds = Number(
+          const totalJds = chartNumber(
             skillsRes.value?.totalJds ?? bucket?.jobCount ?? bucket?.jdCount ?? 0
           );
           const raw =
@@ -259,7 +274,7 @@ export default function MarketEnginePage() {
     const staleCount =
       raw?.staleCount ??
       statsMeta?.needsRefresh ??
-      buckets.filter((b) => Number(b.jobCount ?? 0) < 8 || b.status === 'needs_refresh').length;
+      buckets.filter((b) => chartNumber(b.jobCount ?? 0) < 8 || b.status === 'needs_refresh').length;
     const pendingCount = raw?.pendingCount ?? raw?.queueLength ?? 0;
 
     if (raw) {
@@ -268,7 +283,7 @@ export default function MarketEnginePage() {
           return { status: 'deferred', label: 'Deferred (Live Traffic)', detail: staleCount > 0 ? `${staleCount} stale queued` : 'Queue paused', staleCount, pendingCount };
         }
         if (raw.toLowerCase().includes('enrich') || raw.toLowerCase().includes('run')) {
-          const bName = refreshingBucket?.roleName || refreshingBucket?.bucketKey || 'market';
+          const bName = s66(refreshingBucket?.roleName) || s66(refreshingBucket?.bucketKey) || 'market';
           return { status: 'enriching', label: `Enriching ${bName}...`, detail: pendingCount > 0 ? `${pendingCount} in queue` : 'Active', staleCount, pendingCount };
         }
         return { status: 'ready', label: 'Idle Queue: Ready', detail: staleCount > 0 ? `${staleCount} stale` : 'All fresh', staleCount, pendingCount };
@@ -285,13 +300,13 @@ export default function MarketEnginePage() {
         };
       }
       if (raw.status === 'enriching' || raw.status === 'running' || raw.activeCount > 0 || refreshingBucket) {
-        const bucketName = raw.currentBucket || refreshingBucket?.roleName || refreshingBucket?.bucketKey || 'market';
+        const bucketName = raw.currentBucket || s66(refreshingBucket?.roleName) || s66(refreshingBucket?.bucketKey) || 'market';
         return { status: 'enriching', label: `Enriching ${bucketName}...`, detail: pendingCount > 0 ? `${pendingCount} in queue` : 'Active', staleCount, pendingCount };
       }
       return { status: 'ready', label: 'Idle Queue: Ready', detail: staleCount > 0 ? `${staleCount} stale` : pendingCount > 0 ? `${pendingCount} queued` : 'All fresh', staleCount, pendingCount };
     }
     if (refreshingBucket || (statsMeta?.refreshing && statsMeta.refreshing > 0)) {
-      const bucketName = refreshingBucket?.roleName || refreshingBucket?.bucketKey || 'market';
+      const bucketName = s66(refreshingBucket?.roleName) || s66(refreshingBucket?.bucketKey) || 'market';
       return { status: 'enriching', label: `Enriching ${bucketName}...`, detail: staleCount > 0 ? `${staleCount} stale` : 'Active', staleCount, pendingCount };
     }
     return { status: 'ready', label: 'Idle Queue: Ready', detail: staleCount > 0 ? `${staleCount} stale` : 'All fresh', staleCount, pendingCount };
@@ -320,7 +335,7 @@ export default function MarketEnginePage() {
     const q = skillSearch.trim().toLowerCase();
     return inspectorSkills.filter((s) => {
       if (tierFilter !== 'All' && s.category !== tierFilter) return false;
-      if (q && !s.name.toLowerCase().includes(q)) return false;
+      if (q && !s74(s.name).toLowerCase().includes(q)) return false; // Round74
       return true;
     });
   }, [inspectorSkills, skillSearch, tierFilter]);
@@ -418,7 +433,7 @@ export default function MarketEnginePage() {
     setInspectorError('');
     try {
       const name = newSkill.trim();
-      const weight = Number(newWeight);
+      const weight = chartNumber(newWeight);
       await api.upsertBucketSkill(inspectorKey, {
         skillName: name,
         name,
@@ -448,7 +463,7 @@ export default function MarketEnginePage() {
             skillName: s.name,
             name: s.name,
             category: tierFor(s.weight),
-            weight: Number(s.weight),
+            weight: chartNumber(s.weight),
           })
         )
       );
@@ -478,7 +493,7 @@ export default function MarketEnginePage() {
     if (!inspectorKey) return;
     try {
       await api.deleteBucketJd(inspectorKey, jdId);
-      setInspectorJds((prev) => prev.filter((j) => String(j._id || j.id) !== String(jdId)));
+      setInspectorJds((prev) => prev.filter((j) => (typeof j._id === 'string' ? j._id : typeof j.id === 'string' ? j.id : '') !== (typeof jdId === 'string' ? jdId : ''))); // Round80
       invalidateBucketCounts(inspectorKey);
       await loadEngine();
     } catch (err) {
@@ -605,8 +620,8 @@ export default function MarketEnginePage() {
               <div className="divide-y divide-[#E2E8F0]">
                 {buckets.map((role, idx) => {
                   const key = bucketKeyOf(role);
-                  const jdCount = Number(role.jobCount ?? role.jdCount ?? 0);
-                  const target = Number(role.targetCount ?? role.targetJdCount ?? 100);
+                  const jdCount = chartNumber(role.jobCount ?? role.jdCount ?? 0);
+                  const target = chartNumber(role.targetCount ?? role.targetJdCount ?? 100) || 100;
                   const pct = Math.min(100, Math.round((jdCount / target) * 100));
                   const meetsGate = jdCount >= 8;
                   const yoe = yoeOf(role);
@@ -616,15 +631,17 @@ export default function MarketEnginePage() {
                       <div className="min-w-[240px]">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="text-xs font-semibold text-[#0F172A]">
-                            {role.roleName || role.label || key}
+                            {s66(role.roleName) || s66(role.label) || key}
                             {yoe ? <span className="font-normal text-[#64748B]"> :: {yoe}y</span> : ''}
                           </span>
+                          <SpecializationTag bucket={role} />
+                          <GateChip bucket={role} />
                           <Badge tone={meetsGate ? 'emerald' : 'amber'}>
                             {meetsGate ? 'Gate Met (8+)' : 'Needs JDs'}
                           </Badge>
                         </div>
                         <div className="font-mono-num mt-0.5 text-[11px] text-slate-500">
-                          {key} · Last scraped: {formatRelativeTime(role.lastScrapedAt || role.updatedAt)}
+                          {key} · <PoolViewNote bucket={role} /> · Last scraped: {formatRelativeTime(role.lastScrapedAt || role.updatedAt)}
                         </div>
                         <div className="font-mono-num mt-1 flex gap-2 text-[11px] text-slate-500">
                           <span>Core <b className="text-emerald-700">{counts ? counts.core : '—'}</b></span>
@@ -632,6 +649,8 @@ export default function MarketEnginePage() {
                           <span>Bonus <b className="text-slate-700">{counts ? counts.bonus : '—'}</b></span>
                         </div>
                       </div>
+
+                      <RelevantJdCount bucket={role} prominent />
 
                       <div className="flex min-w-[160px] max-w-xs flex-1 items-center gap-3">
                         <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-100">
@@ -678,9 +697,20 @@ export default function MarketEnginePage() {
                 {buckets.map((b) => {
                   const key = bucketKeyOf(b);
                   const yoe = yoeOf(b);
+                  const spec = specializationOf(b);
+                  const relevant = relevantJdCount(b);
+                  const total = totalJdCount(b);
+                  // General pool with no relevant count: show its known
+                  // pool total, not "— relevant JDs".
+                  const countLabel =
+                    !spec && relevant === null && total !== null
+                      ? `${formatNumber(total)} JDs in pool`
+                      : `${relevant === null ? '—' : formatNumber(relevant)} relevant JDs`;
                   return (
                     <option key={key} value={key}>
-                      {b.roleName || b.label || key}{yoe ? ` :: ${yoe}y` : ''}
+                      {s66(b.roleName) || s66(b.label) || key}{yoe ? ` :: ${yoe}y` : ''}
+                      {spec && s66(spec.label) ? ` · [${s66(spec.label)}]` : ''}
+                      {` · ${countLabel}`}
                     </option>
                   );
                 })}
@@ -724,8 +754,15 @@ export default function MarketEnginePage() {
 
           <Surface className="overflow-hidden">
             <div className="flex items-center justify-between border-b border-[#E2E8F0] px-5 py-3.5">
-              <h2 className="text-sm font-semibold text-[#0F172A]">
-                Skills — {inspectorBucket?.roleName || inspectorBucket?.label || inspectorKey || '—'}
+              <h2 className="flex flex-wrap items-center gap-2 text-sm font-semibold text-[#0F172A]">
+                Skills — {s66(inspectorBucket?.roleName) || s66(inspectorBucket?.label) || inspectorKey || '—'}
+                {inspectorBucket && <SpecializationTag bucket={inspectorBucket} />}
+                {inspectorBucket && <GateChip bucket={inspectorBucket} />}
+                {inspectorBucket && (
+                  <span className="text-xs font-medium text-[#64748B]">
+                    <RelevantJdCount bucket={inspectorBucket} />
+                  </span>
+                )}
               </h2>
               <Badge tone="neutral">
                 <span className="font-mono-num">{filteredSkills.length}</span> / {inspectorSkills.length} skills
@@ -854,9 +891,9 @@ export default function MarketEnginePage() {
                   return (
                     <div key={jdId} className="flex items-center justify-between gap-3 px-5 py-3 hover:bg-slate-50/70">
                       <div className="min-w-0">
-                        <div className="truncate text-xs font-semibold text-[#0F172A]">{jd.title || jd.jobTitle || 'Untitled JD'}</div>
+                        <div className="truncate text-xs font-semibold text-[#0F172A]">{s66(jd.title) || s66(jd.jobTitle) || 'Untitled JD'}</div>
                         <div className="mt-0.5 text-[11px] text-slate-500">
-                          {jd.company || jd.companyName || '—'} · <span className="font-mono-num">{formatDate(jd.postedAt || jd.createdAt)}</span>
+                          {s66(jd.company) || s66(jd.companyName) || '—'} · <span className="font-mono-num">{formatDate(jd.postedAt || jd.createdAt)}</span>
                         </div>
                       </div>
                       <Button type="button" size="sm" variant="secondary" onClick={() => handleDeleteJd(jdId)} title="Delete JD">
@@ -914,16 +951,20 @@ export default function MarketEnginePage() {
               <div className="divide-y divide-[#E2E8F0]">
                 {buckets.map((role) => {
                   const key = bucketKeyOf(role);
-                  const jdCount = Number(role.jobCount ?? role.jdCount ?? 0);
+                  const jdCount = chartNumber(role.jobCount ?? role.jdCount ?? 0);
                   return (
                     <div key={key} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 hover:bg-slate-50/70">
                       <div className="min-w-0">
-                        <div className="text-xs font-semibold text-[#0F172A]">
-                          {role.roleName || role.label || key}
-                          {yoeOf(role) ? <span className="font-normal text-[#64748B]"> :: {yoeOf(role)}y</span> : ''}
+                        <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-[#0F172A]">
+                          <span>
+                            {s66(role.roleName) || s66(role.label) || key}
+                            {yoeOf(role) ? <span className="font-normal text-[#64748B]"> :: {yoeOf(role)}y</span> : ''}
+                          </span>
+                          <SpecializationTag bucket={role} />
+                          <GateChip bucket={role} />
                         </div>
                         <div className="font-mono-num mt-0.5 text-[11px] text-slate-500">
-                          {formatNumber(jdCount)} JDs · Last scraped: {formatRelativeTime(role.lastScrapedAt || role.updatedAt)}
+                          <RelevantJdCount bucket={role} /> · {formatNumber(jdCount)} total JDs · Last scraped: {formatRelativeTime(role.lastScrapedAt || role.updatedAt)}
                         </div>
                       </div>
                       <Button size="sm" variant="primary" disabled={scrapingBucket === key} onClick={() => handleScrape(key)}>
@@ -945,7 +986,7 @@ export default function MarketEnginePage() {
                 <SlidersHorizontal className="h-4 w-4 text-[#15803D]" />
                 <h2 className="text-sm font-semibold text-[#0F172A]">Gateway &amp; Scrape Target Config</h2>
               </div>
-              <span className="font-mono-num text-[11px] text-slate-400">{config.primaryModel || 'JSON Editor'}</span>
+              <span className="font-mono-num text-[11px] text-slate-400">{s66(config.primaryModel) || 'JSON Editor'}</span>
             </div>
             <form onSubmit={handleSaveConfig} className="space-y-3">
               <textarea

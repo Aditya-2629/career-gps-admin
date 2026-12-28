@@ -3,8 +3,11 @@ import { KeyRound, RefreshCw, Power, Plus, Trash2, FlaskConical, X } from 'lucid
 import { api } from '../../lib/api';
 import { formatNumber, formatRelativeTime } from '../../lib/format';
 import { Surface, Badge, Button, Skeleton, EmptyState } from '../ui/Primitives';
+import { chartNumber } from '../../lib/chartNumbers'; // Round61
 
+const s67=(v)=>typeof v==='string'?v:'' // Round67: array naam/date asal fake nahi
 const PROVIDER_LABELS = {
+
   openrouter: 'OpenRouter',
   groq: 'Groq',
   gemini: 'Gemini',
@@ -53,7 +56,7 @@ export default function KeyPoolMatrix({ pools = null, loading = false, onRefresh
         keyId: item.id || item._id,
       });
       setNotice(
-        res?.message || `${PROVIDER_LABELS[provider] || provider} #${item.index + 1} verified OK.`
+        s67(res?.message) || `${PROVIDER_LABELS[s67(provider)] || s67(provider) || 'Provider'} #${item.index + 1} verified OK.`
       );
     } catch (err) {
       setErrMsg(err.message || 'Key test failed.');
@@ -280,9 +283,10 @@ export default function KeyPoolMatrix({ pools = null, loading = false, onRefresh
             <tbody className="divide-y divide-[#E2E8F0]">
               {entries.map(([provider, list]) =>
                 (Array.isArray(list) ? list : []).map((item) => {
-                  const id = `${provider}-${item.index}`;
+                  const idx75 = typeof item.index === 'number' && Number.isFinite(item.index) ? item.index : 0; // Round75: array index/status fake tha
+                  const id = `${provider}-${idx75}`;
                   const isDisabled = item.status === 'disabled';
-                  const isDb = String(item.source || 'ENV').toUpperCase() === 'DB';
+                  const isDb = s67(item.source).toUpperCase() === 'DB';
                   const tone =
                     item.status === 'active'
                       ? 'emerald'
@@ -294,7 +298,7 @@ export default function KeyPoolMatrix({ pools = null, loading = false, onRefresh
                   // Only show a remaining-time suffix when the backend
                   // actually returned one; otherwise "Cooldown 0s" /
                   // "Exhausted (0m)" would be wrong.
-                  const cooldownSecs = Number(item.cooldownRemainingSec ?? 0);
+                  const cooldownSecs = chartNumber(item.cooldownRemainingSec ?? 0);
                   const statusLabel =
                     item.status === 'cooldown'
                       ? cooldownSecs > 0
@@ -311,10 +315,10 @@ export default function KeyPoolMatrix({ pools = null, loading = false, onRefresh
                   return (
                     <tr key={id} className="hover:bg-slate-50/70">
                       <td className="px-4 py-2.5 font-medium text-[#0F172A]">
-                        {PROVIDER_LABELS[provider] || provider} #{item.index + 1}
+                        {PROVIDER_LABELS[s67(provider)] || s67(provider) || 'Provider'} #{idx75 + 1}
                       </td>
                       <td className="font-mono-num px-4 py-2.5 text-slate-700">
-                        {item.maskedKey}
+                        {s67(item.maskedKey) || '—'}
                       </td>
                       <td className="px-4 py-2.5">
                         <Badge tone={isDb ? 'emerald' : 'neutral'}>

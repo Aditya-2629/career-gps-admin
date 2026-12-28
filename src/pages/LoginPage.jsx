@@ -35,7 +35,11 @@ export default function LoginPage() {
     setError('');
     setLoading(true);
     try {
-      setApiBaseUrl(apiUrl.trim());
+      if (!setApiBaseUrl(apiUrl.trim())) {
+        setError('Backend URL not allowed. Use the Crafture proxy, Render production, or localhost.');
+        setLoading(false);
+        return;
+      }
       const res = await api.login({
         email: email.trim(),
         password,
@@ -48,7 +52,8 @@ export default function LoginPage() {
       setAuthToken(token);
       navigate('/', { replace: true });
     } catch (err) {
-      setError(err.message || 'Invalid credentials or unreachable backend.');
+      // Round65: array err.message React-render se asal error fake — string-only.
+      setError(typeof err?.message === 'string' && err.message ? err.message : 'Invalid credentials or unreachable backend.');
     } finally {
       setLoading(false);
     }

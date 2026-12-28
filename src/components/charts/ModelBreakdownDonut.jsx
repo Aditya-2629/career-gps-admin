@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React from 'react';
 import {
   ResponsiveContainer,
   PieChart,
@@ -8,38 +8,37 @@ import {
 } from 'recharts';
 import { Surface, EmptyState, Skeleton } from '../ui/Primitives';
 import { formatNumber, formatUsd, formatInr } from '../../lib/format';
+import { chartNumber } from '../../lib/chartNumbers';
 import { PieChart as PieIcon } from 'lucide-react';
 
 const PALETTE = ['#15803D', '#10B981', '#0D9488', '#0EA5E9', '#F59E0B', '#F43F5E'];
+const s72=(v)=>typeof v==='string'?v:'' // Round72 array title/subtitle asal fake nahi
+const s67=(v)=>typeof v==='string'?v:'' // Round67: array naam/date asal fake nahi
+
 
 function DonutTooltip({ active, payload, isCurrency }) {
   if (!active || !payload?.length) return null;
   const item = payload[0];
   return (
     <div className="rounded-lg border border-[#152E22] bg-[#0B1A13] px-3 py-1.5 text-xs text-white shadow-xl">
-      <div className="font-medium text-slate-200">{item.name}</div>
+      <div className="font-medium text-slate-200">{s67(item?.name) || 'Unknown'}</div>
       <div className="font-mono-num mt-0.5 font-semibold">
         {isCurrency
           ? `${formatUsd(item.value, 3)} (${formatInr(item.value, 0)})`
-          : formatNumber(item.value)}
+          : formatNumber(item?.value)}
       </div>
     </div>
   );
 }
 
-function DonutBlock({ title, subtitle, items, isCurrency = false, headerRight = null }) {
-  const valid = (items || []).filter((d) => Number(d.value) > 0);
-  const total = valid.reduce((acc, d) => acc + Number(d.value), 0);
+function DonutBlock({ title, subtitle, items, isCurrency = false }) {
+  const valid = (Array.isArray(items)?items:[]).filter((d) => d && typeof d==='object' && !Array.isArray(d) && s67(d.name) && chartNumber(d?.value) > 0);
+  const total = valid.reduce((acc, d) => acc + chartNumber(d?.value), 0);
 
   return (
     <Surface className="p-5">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div>
-          <h3 className="text-sm font-semibold text-[#0F172A]">{title}</h3>
-          <p className="text-xs text-slate-500">{subtitle}</p>
-        </div>
-        {headerRight}
-      </div>
+      <h3 className="text-sm font-semibold text-[#0F172A]">{s72(title)}</h3>
+      <p className="text-xs text-slate-500">{s72(subtitle)}</p>
 
       {valid.length === 0 ? (
         <EmptyState
@@ -77,10 +76,10 @@ function DonutBlock({ title, subtitle, items, isCurrency = false, headerRight = 
 
           <div className="w-full min-w-0 flex-1 space-y-2">
             {valid.map((item, idx) => {
-              const pct = total > 0 ? (Number(item.value) / total) * 100 : 0;
+              const pct = total > 0 ? (chartNumber(item?.value) / total) * 100 : 0;
               return (
                 <div
-                  key={`${item.name}-${idx}`}
+                  key={s67(item.name)}
                   className="flex items-center justify-between gap-2 text-xs"
                 >
                   <div className="flex min-w-0 items-center gap-2">
@@ -88,14 +87,14 @@ function DonutBlock({ title, subtitle, items, isCurrency = false, headerRight = 
                       className="h-2.5 w-2.5 shrink-0 rounded-sm"
                       style={{ backgroundColor: PALETTE[idx % PALETTE.length] }}
                     />
-                    <span className="truncate font-medium text-slate-700" title={item.name}>
-                      {item.name}
+                    <span className="truncate font-medium text-slate-700">
+                      {s67(item.name)}
                     </span>
                   </div>
                   <div className="font-mono-num shrink-0 text-[11px] text-slate-600">
                     {isCurrency
-                      ? formatUsd(item.value, 3)
-                      : formatNumber(item.value)}{' '}
+                      ? formatUsd(item.value, 2)
+                      : formatNumber(item?.value)}{' '}
                     <span className="text-slate-400">({pct.toFixed(0)}%)</span>
                   </div>
                 </div>
@@ -110,17 +109,9 @@ function DonutBlock({ title, subtitle, items, isCurrency = false, headerRight = 
 
 export default function ModelBreakdownDonut({
   modelSpend = [],
-  candidateModelSpend = [],
-  marketModelSpend = [],
-  candidateCostTotalUsd = 0,
-  marketCostTotalUsd = 0,
   bottleneckSplit = [],
-  bottleneckTitle = 'CRM Pipeline Status',
-  bottleneckSubtitle = 'Lead distribution across CRM stages',
   loading = false,
 }) {
-  const [costScope, setCostScope] = useState('all');
-
   if (loading) {
     return (
       <div className="grid gap-4 lg:grid-cols-2">
@@ -136,57 +127,17 @@ export default function ModelBreakdownDonut({
     );
   }
 
-  const hasSplit =
-    (Array.isArray(candidateModelSpend) && candidateModelSpend.length > 0) ||
-    (Array.isArray(marketModelSpend) && marketModelSpend.length > 0);
-
-  const displayedModels =
-    costScope === 'candidate' && hasSplit
-      ? candidateModelSpend
-      : costScope === 'market' && hasSplit
-        ? marketModelSpend
-        : modelSpend;
-
-  const costSubtitle =
-    candidateCostTotalUsd > 0 || marketCostTotalUsd > 0
-      ? `Candidate Report Cost: ${formatUsd(candidateCostTotalUsd, 3)} · Market JD Scrape Cost: ${formatUsd(marketCostTotalUsd, 3)}`
-      : 'Candidate Report Cost vs Market JD Scrape Cost';
-
   return (
     <div className="grid gap-4 lg:grid-cols-2">
       <DonutBlock
-        title="LLM Spend by Model (Provider)"
-        subtitle={costSubtitle}
-        items={displayedModels}
+        title="LLM Spend by Model / Provider"
+        subtitle="OpenRouter & Apify cost allocation"
+        items={modelSpend}
         isCurrency
-        headerRight={
-          hasSplit ? (
-            <div className="inline-flex rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-0.5 text-[11px]">
-              {[
-                { key: 'all', label: 'All' },
-                { key: 'candidate', label: 'Candidate Report' },
-                { key: 'market', label: 'Market Scrape' },
-              ].map((opt) => (
-                <button
-                  key={opt.key}
-                  type="button"
-                  onClick={() => setCostScope(opt.key)}
-                  className={`cursor-pointer rounded-md px-2 py-0.5 font-medium transition-colors ${
-                    costScope === opt.key
-                      ? 'bg-white text-[#15803D] shadow-xs'
-                      : 'text-slate-500 hover:text-[#0F172A]'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-          ) : null
-        }
       />
       <DonutBlock
-        title={bottleneckTitle}
-        subtitle={bottleneckSubtitle}
+        title="Candidate Bottleneck Phase"
+        subtitle="Phase 1–4 drop-off & friction distribution"
         items={bottleneckSplit}
       />
     </div>

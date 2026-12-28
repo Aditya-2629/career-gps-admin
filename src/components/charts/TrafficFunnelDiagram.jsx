@@ -1,7 +1,10 @@
 import React, { useState, useMemo } from 'react';
+// Round68: array naam/label asal fake nahi — string-only.
+const s68=(v)=>typeof v==='string'?v:'';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Surface, EmptyState, Skeleton } from '../ui/Primitives';
 import { formatNumber, formatPct } from '../../lib/format';
+import { chartNumber } from '../../lib/chartNumbers'; // Round59
 import {
   GitMerge,
   ArrowDownRight,
@@ -97,9 +100,9 @@ export default function TrafficFunnelDiagram({
           item.step === stage.key ||
           item.stage === stage.key
       );
-      count = Number(found?.count ?? found?.value ?? 0);
+      count = chartNumber(found?.count ?? found?.value ?? 0);
     } else if (funnelData && typeof funnelData === 'object') {
-      count = Number(
+      count = chartNumber(
         funnelData[stage.key] ??
           funnelData[stage.label] ??
           (stage.key === 'step1' ? funnelData.resumeUpload : undefined) ??
@@ -111,7 +114,7 @@ export default function TrafficFunnelDiagram({
       );
     }
 
-    const activeNow = Number(
+    const activeNow = chartNumber(
       liveByStep[stage.key] ?? liveByStep[stage.label] ?? 0
     );
 
@@ -271,7 +274,7 @@ export default function TrafficFunnelDiagram({
                   textAnchor="middle"
                   className="text-[11px] font-semibold fill-white drop-shadow-xs pointer-events-none"
                 >
-                  {stage.label}
+                  {s68(stage.label)}
                 </text>
                 <text
                   x={CX}
@@ -313,7 +316,7 @@ export default function TrafficFunnelDiagram({
                     style={{ backgroundColor: activeStage.gradient[0] }}
                   />
                   <span className="text-xs font-semibold text-white">
-                    {activeStage.label}
+                    {s68(activeStage.label)}
                   </span>
                   <span className="font-mono-num text-[11px] text-emerald-400">
                     Stage {hoveredIdx + 1} of {stages.length}

@@ -1,10 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { sanitizeCountUp, formatCountUp } from '../../lib/countUpFormat.js';
 
 /**
  * Lightweight tabular-nums animated counter.
  * Supports prefixes ('$', '₹'), decimals, suffixes ('%', '/lead'), and commas.
  * Snaps immediately when prefers-reduced-motion is active.
  */
+// Round70: array prefix/suffix/className React render se asal counter fake — s70.
+const s70 = (v) => (typeof v === 'string' ? v : '');
 export default function CountUp({
   value = 0,
   duration = 0.8,
@@ -13,7 +16,7 @@ export default function CountUp({
   decimals = 0,
   className = '',
 }) {
-  const numericTarget = typeof value === 'number' ? value : parseFloat(String(value).replace(/[^0-9.-]+/g, '')) || 0;
+  const { valid, target: numericTarget, decimals: safeDecimals } = sanitizeCountUp(value, decimals);
   const [displayValue, setDisplayValue] = useState(numericTarget);
   const startValueRef = useRef(numericTarget);
   const startTimeRef = useRef(null);
@@ -59,16 +62,13 @@ export default function CountUp({
     };
   }, [numericTarget, duration]);
 
-  const formatted = displayValue.toLocaleString(undefined, {
-    minimumFractionDigits: decimals,
-    maximumFractionDigits: decimals,
-  });
+  const formatted = valid ? formatCountUp(displayValue, safeDecimals) : '—';
 
   return (
-    <span className={`font-mono-num tabular-nums inline-block tracking-tight ${className}`}>
-      {prefix}
+    <span className={`font-mono-num tabular-nums inline-block tracking-tight ${s70(className)}`}>
+      {s70(prefix)}
       {formatted}
-      {suffix}
+      {s70(suffix)}
     </span>
   );
 }

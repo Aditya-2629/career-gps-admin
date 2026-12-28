@@ -25,6 +25,9 @@ import {
   formatUsd,
 } from '../lib/format';
 import { useFxRate } from '../lib/fxRate';
+import { chartNumber } from '../lib/chartNumbers'; // Round58 array/true balance/cost/latency fake nahi
+const s66 = (v) => (typeof v === 'string' ? v : ''); // Round66: array stage/model/status/label asal telemetry fake nahi
+const n74 = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null); // Round74: array latencyMs React-render se asal latency fake nahi
 import {
   SectionHeader,
   Surface,
@@ -191,11 +194,11 @@ export default function TelemetryPage() {
 
   // OpenRouter live balance
   const remainingUsd =
-    balance?.limitRemaining ??
-    balance?.remainingUsd ??
-    (balance?.limit != null && balance?.usage != null
-      ? Number(balance.limit) - Number(balance.usage)
-      : 0);
+    balance?.limitRemaining != null || balance?.remainingUsd != null
+      ? chartNumber(balance?.limitRemaining ?? balance?.remainingUsd)
+      : balance?.limit != null && balance?.usage != null
+        ? chartNumber(balance.limit) - chartNumber(balance.usage)
+        : 0;
 
   const summary = quotas?.summary || {};
   const recentCalls = quotas?.detailedCalls || [];
@@ -210,19 +213,10 @@ export default function TelemetryPage() {
     [orModels]
   );
 
-  const realOrAvgUsd = Number(stats?.avgOpenrouterCostPerLeadUsd ?? 0);
-  const apifyUnknownCostCalls = Number(stats?.apifyUnknownCostCalls ?? 0);
-  const totalWithApifyEstimateUsd = Number(
-    stats?.avgTotalWithApifyEstimateUsd ?? 0
+  const realOrAvgUsd = chartNumber(stats?.avgOpenrouterCostPerLeadUsd ?? 0);
+  const realTotalAvgUsd = chartNumber(
+    stats?.avgTotalCostPerLeadUsd ?? stats?.avgCostPerLeadUsd ?? 0
   );
-  // All-cost average: actuals only, unless some scrapes never returned
-  // an Apify charge — then the estimate-carrying figure, labelled.
-  const realTotalAvgUsd =
-    apifyUnknownCostCalls > 0 && totalWithApifyEstimateUsd > 0
-      ? totalWithApifyEstimateUsd
-      : Number(stats?.avgTotalCostPerLeadUsd ?? stats?.avgCostPerLeadUsd ?? 0);
-  const allCostAvgEstimated =
-    apifyUnknownCostCalls > 0 && totalWithApifyEstimateUsd > 0;
 
   // Live model estimation based on core pipeline tasks
   const modelEstOrUsd = useMemo(() => {
@@ -290,7 +284,7 @@ export default function TelemetryPage() {
   const latencyMap = new Map();
   recentCalls.forEach((c) => {
     const entry = latencyMap.get(c.model) || { total: 0, count: 0 };
-    entry.total += Number(c.latencyMs || 0);
+    entry.total += chartNumber(c.latencyMs || 0);
     entry.count += 1;
     latencyMap.set(c.model, entry);
   });
@@ -348,7 +342,7 @@ export default function TelemetryPage() {
                   <span>
                     {isOrOnly
                       ? 'OpenRouter Balance & Runway'
-                      : 'All-Cost Balance & Runway (incl. Apify)'}
+                      : 'Complete Balance & Runway (inc. Apify)'}
                   </span>
                   <InfoTooltip
                     label="Runway"
@@ -375,15 +369,9 @@ export default function TelemetryPage() {
                   (!isOrOnly && realTotalAvgUsd > 0)))
                   ? 'Logged DB Avg / Candidate'
                   : 'Est. Cost / Candidate'}{' '}
-                ({isOrOnly ? 'OpenRouter only' : 'All cost'}):{' '}
-                {!isOrOnly && (allCostAvgEstimated || hasDraftModelChanges || !(realTotalAvgUsd > 0))
-                  ? '~'
-                  : ''}
+                ({isOrOnly ? 'OR Only' : 'Complete'}):{' '}
                 {formatUsd(estCostPerCandidateUsd, 4)} (
                 {formatInr(estCostPerCandidateUsd, 2)})
-                {!isOrOnly && allCostAvgEstimated
-                  ? ' · incl. Apify estimate (actual not returned for some scrapes)'
-                  : ''}
               </div>
               <div className="mt-3 border-t border-slate-100 pt-2.5">
                 <div className="flex items-center justify-between text-[11px] text-slate-600">
@@ -580,7 +568,7 @@ export default function TelemetryPage() {
                         c.costSource === 'openrouter_cost_error' ||
                         c.costUsd === null ||
                         c.costUsd === undefined;
-                      const cost = Number(c.costUsd ?? 0);
+                      const cost = chartNumber(c.costUsd ?? 0);
                       const ok =
                         c.status !== 'AGENT_FAILED' && c.status !== 'error';
                       return (
@@ -589,18 +577,18 @@ export default function TelemetryPage() {
                             {formatRelativeTime(c.timestamp)}
                           </td>
                           <td className="px-4 py-2.5 font-medium text-[#0F172A]">
-                            {c.stage || c.agent || 'LLM Call'}
+                            {s66(c.stage) || s66(c.agent) || 'LLM Call'}
                           </td>
                           <td className="font-mono-num px-4 py-2.5 text-slate-700">
-                            {c.model || '—'}
+                            {s66(c.model) || '—'}
                           </td>
                           <td className="font-mono-num px-4 py-2.5 text-slate-600">
-                            {c.latencyMs != null ? `${c.latencyMs}ms` : '—'}
+                            {n74(c.latencyMs) != null ? `${n74(c.latencyMs)}ms` : '—'}
                           </td>
                           <td className="font-mono-num px-4 py-2.5 text-slate-700">
                             {hasCostError ? (
                               <Badge tone="rose">
-                                Cost Error: {c.costError || 'Unavailable'}
+                                Cost Error: {s66(c.costError) || 'Unavailable'}
                               </Badge>
                             ) : (
                               `${formatUsd(cost, 4)} (${formatInr(cost, 2)})`
@@ -608,7 +596,7 @@ export default function TelemetryPage() {
                           </td>
                           <td className="px-4 py-2.5">
                             <Badge tone={ok ? 'emerald' : 'rose'}>
-                              {c.status || 'SUCCESS'}
+                              {s66(c.status) || 'SUCCESS'}
                             </Badge>
                           </td>
                         </tr>
@@ -686,12 +674,12 @@ export default function TelemetryPage() {
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-semibold text-[#0F172A]">
-                        {r.label}
+                        {s66(r.label)}
                       </span>
-                      <Badge tone="emerald">{r.status}</Badge>
+                      <Badge tone="emerald">{s66(r.status)}</Badge>
                     </div>
                     <div className="font-mono-num mt-1 truncate text-[11px] text-slate-500">
-                      {r.from} → {r.to}
+                      {s66(r.from)} → {s66(r.to)}
                     </div>
                   </div>
                 ))}

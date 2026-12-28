@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
 import { Surface, Badge, Button, EmptyState, Skeleton } from '../ui/Primitives';
 import { formatRelativeTime, normalizeWhatsAppUrl } from '../../lib/format';
+import { safeHref } from '../../lib/safeHref'; // Round28 href scheme guard
 import { api, triggerBlobDownload } from '../../lib/api';
-import { displayText } from '../../lib/v2Display';
+import { csvCell } from '../../lib/csvCell'; // Round35 formula-injection-safe CSV
 import {
   UserX,
   ExternalLink,
@@ -12,6 +13,8 @@ import {
   Trash2,
 } from 'lucide-react';
 
+// Round63: array naam/email/stage/date String()/React-render se asal fake
+const s63=(v)=>typeof v==='string'?v:'';
 export default function GhostLeadsTable({
   leads = [],
   loading = false,
@@ -51,18 +54,16 @@ export default function GhostLeadsTable({
         'Last Active',
       ];
       const csvRows = rows.map((r) => [
-        r.name || r.fullName || 'Anonymous Visitor',
-        r.email || '',
-        r.phone || r.whatsapp || '',
-        r.lastStep || r.currentStep || '',
-        r.targetRole || r.role || '',
-        r.device || 'Desktop',
-        r.lastActiveAt || '',
+        s63(r.name) || s63(r.fullName) || 'Anonymous Visitor',
+        s63(r.email),
+        s63(r.phone) || s63(r.whatsapp),
+        s63(r.lastStep) || s63(r.currentStep),
+        s63(r.targetRole) || s63(r.role),
+        s63(r.device) || 'Desktop',
+        s63(r.lastActiveAt),
       ]);
       const csv = [headers, ...csvRows]
-        .map((row) =>
-          row.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')
-        )
+        .map((row) => row.map(csvCell).join(','))
         .join('\r\n');
       triggerBlobDownload(
         new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8;' }),
@@ -74,7 +75,7 @@ export default function GhostLeadsTable({
   }
 
   async function handleDelete(row) {
-    const id = row.sessionId || row._id;
+    const id = s63(row.sessionId) || s63(row._id);
     if (!id) return;
     setDeletingId(id);
     try {
@@ -137,15 +138,15 @@ export default function GhostLeadsTable({
             </thead>
             <tbody className="divide-y divide-[#E2E8F0]">
               {rows.map((row, idx) => {
-                const id = row.sessionId || row._id || idx;
-                const name = displayText(row.name || row.fullName) || 'Anonymous Visitor';
-                const email = displayText(row.email) || '—';
-                const phone = displayText(row.phone || row.whatsapp);
+                const id = s63(row.sessionId) || s63(row._id) || idx;
+                const name = s63(row.name) || s63(row.fullName) || 'Anonymous Visitor';
+                const email = s63(row.email) || '—';
+                const phone = s63(row.phone) || s63(row.whatsapp);
                 const waUrl = normalizeWhatsAppUrl(phone);
                 const step =
-                  displayText(row.lastStep || row.currentStep || row.step) || 'Unknown';
-                const device = displayText(row.device || row.viewport) || 'Desktop';
-                const isMobile = /mobile|android|iphone/i.test(String(device));
+                  s63(row.lastStep) || s63(row.currentStep) || s63(row.step) || 'Unknown';
+                const device = s63(row.device) || s63(row.viewport) || 'Desktop';
+                const isMobile = /mobile|android|iphone/i.test(device);
 
                 return (
                   <tr key={id} className="hover:bg-slate-50/70">
@@ -161,7 +162,7 @@ export default function GhostLeadsTable({
                           </span>
                           {waUrl && (
                             <a
-                              href={waUrl}
+                              href={safeHref(waUrl)}
                               target="_blank"
                               rel="noreferrer"
                               className="text-[#10B981] hover:text-emerald-700"
@@ -177,14 +178,9 @@ export default function GhostLeadsTable({
                     </td>
                     <td className="px-4 py-2.5">
                       <Badge tone="amber">{step}</Badge>
-                      {row.currentPhase ? (
-                        <div className="mt-1 text-[11px] text-slate-500">
-                          Phase: {displayText(row.currentPhase)}
-                        </div>
-                      ) : null}
                     </td>
                     <td className="px-4 py-2.5 text-slate-600">
-                      {displayText(row.targetRole || row.role) || '—'}
+                      {s63(row.targetRole) || s63(row.role) || '—'}
                     </td>
                     <td className="px-4 py-2.5">
                       <span className="inline-flex items-center gap-1.5 text-slate-600">

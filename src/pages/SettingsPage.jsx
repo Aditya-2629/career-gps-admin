@@ -25,7 +25,9 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import { api, getApiBaseUrl } from '../lib/api';
+import { isPublicHttpsImageUrl } from '../lib/publicHttpsImageUrl.js'; // Round29 private-host logo guard
 import { setFxRate, useFxRate } from '../lib/fxRate';
+import { chartNumber } from '../lib/chartNumbers'; // Round58 array/true teaser/fx/storage fake nahi
 import { useToast } from '../components/ui/ToastProvider';
 import {
   loadMessageTemplates,
@@ -82,6 +84,7 @@ const DEFAULT_SOCIAL_LINKS_CONFIG = {
   ],
 };
 
+const s73=(v)=>typeof v==='string'?v:''; // Round73 array label/url/icon asal social link fake ya save-trim crash nahi
 function normalizeSocialLinksConfig(raw) {
   if (!raw || typeof raw !== 'object') {
     return {
@@ -97,12 +100,12 @@ function normalizeSocialLinksConfig(raw) {
 
   const items = sourceItems
     ? sourceItems.map((item, idx) => ({
-        id: item.id || `link_${idx}_${Date.now()}`,
-        label: item.label ?? '',
-        url: item.url ?? '',
-        icon: item.icon || 'custom',
-        logoUrl: item.logoUrl || '',
-        enabled: Boolean(item.enabled),
+        id: s73(item?.id) || `link_${idx}_${Date.now()}`,
+        label: s73(item?.label),
+        url: s73(item?.url),
+        icon: s73(item?.icon) || 'custom',
+        logoUrl: s73(item?.logoUrl),
+        enabled: item.enabled === true, // Round76: array enabled toggle fake nahi
       }))
     : DEFAULT_SOCIAL_LINKS_CONFIG.items.map((l) => ({ ...l }));
 
@@ -111,22 +114,26 @@ function normalizeSocialLinksConfig(raw) {
     communityEnabled:
       typeof raw.communityEnabled === 'boolean'
         ? raw.communityEnabled
-        : Boolean(raw.community?.enabled),
+        : raw.community?.enabled === true, // Round76
     communityLabel:
-      raw.communityLabel ??
-      raw.community?.label ??
+      s73(raw.communityLabel) ||
+      s73(raw.community?.label) ||
       DEFAULT_SOCIAL_LINKS_CONFIG.communityLabel,
-    communityUrl: raw.communityUrl ?? raw.community?.url ?? '',
+    communityUrl: s73(raw.communityUrl) || s73(raw.community?.url),
     items,
   };
 }
 
 function SocialIconPreview({ icon, logoUrl, label }) {
-  if (logoUrl) {
+  // Round28 claim public https tha par code sirf https: dekhta tha —
+  // https://169.254.x / localhost. admin browser se fetch ho jaata tha.
+  // Round29 asal public-https guard (assessment mirror).
+  if (typeof logoUrl === 'string' && logoUrl && isPublicHttpsImageUrl(logoUrl.trim())) {
     return (
       <img
-        src={logoUrl}
-        alt={label || 'Custom logo'}
+        src={logoUrl.trim()}
+        referrerPolicy="no-referrer"
+        alt={s73(label) || 'Custom logo'}
         className="h-5 w-5 shrink-0 rounded object-contain"
       />
     );
@@ -203,7 +210,7 @@ export default function SettingsPage() {
         }
         if (s.teaserVisiblePercent != null || s.teaserPercentage != null) {
           setTeaserPercentage(
-            Number(s.teaserVisiblePercent ?? s.teaserPercentage)
+            chartNumber(s.teaserVisiblePercent ?? s.teaserPercentage)
           );
         }
         setBookingUrl(s.callBookingUrl || s.bookingUrl || s.calendlyUrl || '');
@@ -231,7 +238,7 @@ export default function SettingsPage() {
         if (typeof s.autoSyncFxRate === 'boolean') {
           setAutoSyncFx(s.autoSyncFxRate);
         }
-        const savedRate = Number(s.usdToInrRate);
+        const savedRate = chartNumber(s.usdToInrRate);
         if (Number.isFinite(savedRate) && savedRate > 0) {
           setManualFxRate(String(savedRate));
           setFxRate(savedRate);
@@ -266,7 +273,7 @@ export default function SettingsPage() {
     try {
       await api.updateSettings({
         teaserModeEnabled,
-        teaserPercentage: Number(teaserPercentage),
+        teaserPercentage: chartNumber(teaserPercentage),
         callBookingUrl: bookingUrl.trim(),
         whatsappCtaNumber: whatsappNumber.trim(),
         fomoHeadline: fomoHeadline.trim(),
@@ -312,7 +319,7 @@ export default function SettingsPage() {
   }
 
   async function handleSaveFxRate() {
-    const r = Number(manualFxRate);
+    const r = chartNumber(manualFxRate);
     if (!Number.isFinite(r) || r <= 0) {
       setError('Enter a valid positive exchange rate.');
       return;
@@ -363,15 +370,15 @@ export default function SettingsPage() {
     setSavedMsg('');
     try {
       const payload = {
-        enabled: Boolean(socialLinksConfig.enabled),
-        communityEnabled: Boolean(socialLinksConfig.communityEnabled),
-        communityLabel: (socialLinksConfig.communityLabel || '').trim(),
-        communityUrl: (socialLinksConfig.communityUrl || '').trim(),
+        enabled: socialLinksConfig.enabled === true, // Round76
+        communityEnabled: socialLinksConfig.communityEnabled === true, // Round76
+        communityLabel: s73(socialLinksConfig.communityLabel).trim(),
+        communityUrl: s73(socialLinksConfig.communityUrl).trim(),
         items: socialLinksConfig.items.map((item) => ({
           ...item,
-          label: (item.label || '').trim(),
-          url: (item.url || '').trim(),
-          logoUrl: (item.logoUrl || '').trim(),
+          label: s73(item.label).trim(),
+          url: s73(item.url).trim(),
+          logoUrl: s73(item.logoUrl).trim(),
         })),
       };
       const res = await api.updateSettings({ socialLinksConfig: payload });
@@ -440,10 +447,10 @@ export default function SettingsPage() {
     reader.readAsDataURL(file);
   }
 
-  const usedMb = Number(
+  const usedMb = chartNumber(
     storage?.usedMb ?? storage?.storageMb ?? storage?.dataSizeMb ?? 0
   );
-  const limitMb = Number(storage?.limitMb ?? 512);
+  const limitMb = chartNumber(storage?.limitMb ?? 512) || 512;
   const usedPct = Math.min(100, Math.max(0, (usedMb / limitMb) * 100));
   const meterColor =
     usedPct >= 85

@@ -26,8 +26,14 @@ export function useToast() {
   return ctx;
 }
 
+// Round65: array title/message React-render se asal toast fake, array duration timer crash — string/number hi.
+const s65 = (v) => (typeof v === 'string' ? v : '');
+const s72 = s65; // Round72 array type icon/bar fake nahi
 function ToastItem({ item, onDismiss }) {
-  const { id, type = 'success', title, message, duration = 3500 } = item;
+  const { id } = item || {}; const type = s72(item?.type) || 'info';
+  const title = s65(item?.title);
+  const message = s65(item?.message);
+  const duration = typeof item?.duration === 'number' && Number.isFinite(item.duration) && item.duration > 0 ? item.duration : 3500;
   const [isPaused, setIsPaused] = useState(false);
   const timerRef = useRef(null);
   const startTimeRef = useRef(Date.now());

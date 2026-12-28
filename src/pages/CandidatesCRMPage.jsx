@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useMemo, useCallback, Suspense, lazy } from 'react';
+import React, { useEffect, useState, useMemo, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useToast } from '../components/ui/ToastProvider';
@@ -28,12 +28,16 @@ import {
   LayoutGrid,
 } from 'lucide-react';
 import { api, triggerBlobDownload } from '../lib/api';
+import { csvCell } from '../lib/csvCell'; // Round35 formula-injection-safe CSV
 import {
+  formatDate,
   formatInr,
   formatUsd,
   getScoreTone,
   normalizeWhatsAppUrl,
 } from '../lib/format';
+import { safeHref } from '../lib/safeHref'; // Round28 href scheme guard
+import { chartNumber } from '../lib/chartNumbers'; // Round57 array/true score-cost fake nahi
 import {
   SectionHeader,
   Surface,
@@ -43,16 +47,10 @@ import {
   EmptyState,
   ErrorBanner,
 } from '../components/ui/Primitives';
-/* PERF: drawer pulls the PDF/DOCX chain; load it on first candidate click, not with the CRM table. */
-const CandidateDossierDrawer = lazy(() => import('../components/crm/CandidateDossierDrawer'));
-import AccessSourceBadge, { getAccessSourceInfo } from '../components/crm/AccessSourceBadge';
-import { listRowV2Badges, latestAttemptDisplay, displayText as v2DisplayText, displayNumber, bottleneckText, atsMatchPct } from '../lib/v2Display';
-const KanbanBoard = lazy(() => import('../components/crm/KanbanBoard'));
-import { useCostMode, CostModeToggle, COST_MODES, runCostForMode } from '../lib/costMode';
+import CandidateDossierDrawer from '../components/crm/CandidateDossierDrawer';
+import KanbanBoard from '../components/crm/KanbanBoard';
+import { useCostMode, CostModeToggle, COST_MODES } from '../lib/costMode';
 import { useFxRate } from '../lib/fxRate';
-
-
-const displayText = v2DisplayText;
 
 const SMART_PRESETS = [
   { id: 'all', label: 'All Leads' },
@@ -65,7 +63,7 @@ const SMART_PRESETS = [
 /* Adaptive cost formatting: a real run cost must never render as $0.000
    (or ₹0.00) just because it is smaller than the display precision. */
 function formatCostUsd(v) {
-  const n = Number(v);
+  const n = chartNumber(v);
   if (!Number.isFinite(n) || n <= 0) return '$0.00';
   if (n < 0.0001) {
     return `$${n.toFixed(6).replace(/0+$/, '').replace(/\.$/, '')}`;
@@ -75,13 +73,17 @@ function formatCostUsd(v) {
 }
 
 function formatCostInr(usd) {
-  const n = Number(usd);
+  const n = chartNumber(usd);
   if (!Number.isFinite(n) || n <= 0) return '₹0';
   const s = formatInr(n, n < 0.01 ? 4 : 2);
   if (Number(s.replace(/[^0-9.]/g, '')) === 0) return '₹<0.01';
   return s;
 }
 
+// Round63: array naam/email/stage/date String()/React-render se asal fake
+const s63=(v)=>typeof v==='string'?v:'';
+const s73=s63; // Round73 array candidate naam/jobTitle split-crash ya asal naam fake nahi
+const s76=s63; // Round76 array naam/unlock/booked asal fake nahi
 export default function CandidatesCRMPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const toast = useToast();
@@ -133,7 +135,7 @@ export default function CandidatesCRMPage() {
     const leadIdParam = searchParams.get('leadId');
     if (leadIdParam && leads.length > 0) {
       const match = leads.find(
-        (l) => String(l._id || l.id) === String(leadIdParam)
+        (l) => (typeof l._id === 'string' ? l._id : typeof l.id === 'string' ? l.id : '') === leadIdParam // Round80
       );
       if (match) setSelectedLead(match);
     }
@@ -147,15 +149,10 @@ export default function CandidatesCRMPage() {
       const rows = (res?.leads || res?.data || (Array.isArray(res) ? res : [])).map(
         (l) => ({
           ...l,
-          name: displayText(l.candidateName || l.name || l.fullName),
-          email: displayText(l.email), phone: displayText(l.phone || l.whatsapp),
-          yoe: displayText(l.yoe),
-          overallScore: displayNumber(l.overallScore ?? l.atsScore ?? l.resumeScore) ?? 0,
-          atsMatchPct: atsMatchPct(l.atsMatchPct, l.v2?.keyword_alignment, l.keywordAlignment),
-          bottleneckPhase: bottleneckText(l.bottleneckPhase, l.bottleneck, l.primaryBottleneck, l.detectedPhase, l.v2?.diagnosis?.bottleneck, l.v2?.diagnosis),
-          targetRole: displayText(l.targetRole || l.role), role: displayText(l.role || l.targetRole),
-          isUnlocked: Boolean(l.reportUnlocked || l.isUnlocked || l.unlocked),
-          callBooked: Boolean(l.callBooked || l.leadStage === 'scheduled'),
+          name: s76(l.candidateName) || s76(l.name) || s76(l.fullName),
+          overallScore: l.overallScore ?? l.atsScore ?? l.resumeScore ?? 0,
+          isUnlocked: l.reportUnlocked === true || l.isUnlocked === true || l.unlocked === true,
+          callBooked: l.callBooked === true || l.leadStage === 'scheduled',
         })
       );
       setLeads(rows);
@@ -193,7 +190,7 @@ export default function CandidatesCRMPage() {
   // Faceted filtering
   const filteredData = useMemo(() => {
     return leads.filter((row) => {
-      const score = Number(row.overallScore ?? row.score ?? row.atsScore ?? 0);
+      const score = chartNumber(row.overallScore ?? row.score ?? row.atsScore ?? 0);
       if (scoreRange === 'lt50' && score >= 50) return false;
       if (scoreRange === '50-75' && (score < 50 || score > 75)) return false;
       if (scoreRange === '75+' && score < 75) return false;
@@ -205,31 +202,27 @@ export default function CandidatesCRMPage() {
         return false;
       }
 
-      const unlocked = Boolean(
-        row.isUnlocked ||
-          row.unlocked ||
-          row.accessStatus === 'unlocked' ||
-          row.accessLevel === 'full'
-      );
+      const unlocked =
+        row.isUnlocked === true ||
+        row.unlocked === true ||
+        row.accessStatus === 'unlocked' ||
+        row.accessLevel === 'full';
       if (accessFilter === 'unlocked' && !unlocked) return false;
       if (accessFilter === 'teaser' && unlocked) return false;
 
       if (stageFilter !== 'all') {
-        const st = String(
-          row.leadStage || row.pipelineStage || 'new'
-        ).toLowerCase();
+        const st = (s63(row.leadStage) || s63(row.pipelineStage) || 'new').toLowerCase();
         if (st !== stageFilter) return false;
       }
 
       // Smart Preset filters
       if (activePreset === 'needs_unlock' && unlocked) return false;
       if (activePreset === 'calls_booked') {
-        const isBooked = Boolean(
-          row.callBooked ||
-            row.isCallBooked ||
-            row.leadStage === 'scheduled' ||
-            row.pipelineStage === 'scheduled'
-        );
+        const isBooked =
+          row.callBooked === true ||
+          row.isCallBooked === true ||
+          row.leadStage === 'scheduled' ||
+          row.pipelineStage === 'scheduled';
         if (!isBooked) return false;
       }
       if (activePreset === 'follow_up') {
@@ -237,13 +230,13 @@ export default function CandidatesCRMPage() {
         const isFollowStage =
           row.leadStage === 'follow_up' || row.pipelineStage === 'follow_up';
         const isDue =
-          row.followUpDate &&
-          String(row.followUpDate).slice(0, 10) <= todayIso;
+          s63(row.followUpDate) &&
+          s63(row.followUpDate).slice(0, 10) <= todayIso;
         if (!isFollowStage && !isDue) return false;
       }
       if (activePreset === 'high_score' && score < 75) return false;
 
-      const booked = Boolean(row.callBooked || row.isCallBooked);
+      const booked = row.callBooked === true || row.isCallBooked === true;
       if (callFilter === 'yes' && !booked) return false;
       if (callFilter === 'no' && booked) return false;
 
@@ -259,14 +252,14 @@ export default function CandidatesCRMPage() {
       if (globalFilter.trim()) {
         const q = globalFilter.trim().toLowerCase();
         const hay = [
-          row.name,
-          row.fullName,
-          row.email,
-          row.phone,
-          row.whatsapp,
-          row.jobTitle,
-          row.targetRole,
-          row.role,
+          s76(row.name),
+          s76(row.fullName),
+          s76(row.email),
+          s76(row.phone),
+          s76(row.whatsapp),
+          s76(row.jobTitle),
+          s76(row.targetRole),
+          s76(row.role),
         ]
           .filter(Boolean)
           .join(' ')
@@ -339,7 +332,7 @@ export default function CandidatesCRMPage() {
     // Optimistic update
     setLeads((prev) =>
       prev.map((l) =>
-        String(l._id || l.id) === String(id)
+        (typeof l._id === 'string' ? l._id : typeof l.id === 'string' ? l.id : '') === (typeof id === 'string' ? id : '')
           ? { ...l, leadStage: targetStage, pipelineStage: targetStage }
           : l
       )
@@ -424,9 +417,7 @@ export default function CandidatesCRMPage() {
       r.createdAt || '',
     ]);
     const csv = [headers, ...rows]
-      .map((row) =>
-        row.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')
-      )
+      .map((row) => row.map(csvCell).join(','))
       .join('\r\n');
     triggerBlobDownload(
       new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8;' }),
@@ -484,7 +475,7 @@ export default function CandidatesCRMPage() {
           return (
             <input
               type="checkbox"
-              checked={Boolean(selectedIds[id])}
+              checked={selectedIds[id] === true} /* Round79 array selected check fake nahi */
               onChange={(e) => {
                 setSelectedIds((prev) => ({
                   ...prev,
@@ -493,18 +484,18 @@ export default function CandidatesCRMPage() {
               }}
               onClick={(e) => e.stopPropagation()}
               className="accent-[#15803D]"
-              aria-label={`Select ${row.original.name || 'candidate'}`}
+              aria-label={`Select ${s73(row.original.name) || 'candidate'}`}
             />
           );
         },
       },
       {
         id: 'name',
-        accessorFn: (r) => r.name || r.fullName || 'Unnamed',
+        accessorFn: (r) => s73(r.name) || s73(r.fullName) || 'Unnamed',
         header: 'Candidate',
         cell: ({ row }) => {
           const r = row.original;
-          const name = r.name || r.fullName || 'Unnamed';
+          const name = s73(r.name) || s73(r.fullName) || 'Unnamed';
           const initials = name
             .split(/\s+/)
             .slice(0, 2)
@@ -519,9 +510,9 @@ export default function CandidatesCRMPage() {
                 <div className="truncate font-medium text-[#0F172A]">
                   {name}
                 </div>
-                {(r.jobTitle || r.email) && (
-                  <div className="max-w-[220px] truncate text-[11px] text-slate-500">
-                    {[r.jobTitle, r.email].filter(Boolean).join(' · ')}
+                {s73(r.jobTitle) && (
+                  <div className="truncate text-[11px] text-slate-500">
+                    {s73(r.jobTitle)}
                   </div>
                 )}
               </div>
@@ -556,7 +547,7 @@ export default function CandidatesCRMPage() {
               </button>
               {wa && (
                 <a
-                  href={wa}
+                  href={safeHref(wa)}
                   target="_blank"
                   rel="noreferrer"
                   onClick={(e) => e.stopPropagation()}
@@ -569,6 +560,14 @@ export default function CandidatesCRMPage() {
             </div>
           );
         },
+      },
+      {
+        id: 'email',
+        accessorKey: 'email',
+        header: 'Email',
+        cell: ({ getValue }) => (
+          <span className="text-slate-600">{getValue() || '—'}</span>
+        ),
       },
       {
         id: 'targetRole',
@@ -592,15 +591,10 @@ export default function CandidatesCRMPage() {
       },
       {
         id: 'score',
-        accessorFn: (r) => Number(r.overallScore ?? r.score ?? r.atsScore ?? -1),
+        accessorFn: (r) => chartNumber(r.overallScore ?? r.score ?? r.atsScore ?? 0),
         header: 'Score',
-        cell: ({ row }) => {
-          const raw =
-            row.original.overallScore ?? row.original.score ?? row.original.atsScore ?? null;
-          if (raw === null || !Number.isFinite(Number(raw))) {
-            return <span className="text-xs text-slate-400 italic">Not assessed</span>;
-          }
-          const val = Number(raw);
+        cell: ({ getValue }) => {
+          const val = getValue();
           return (
             <Badge tone={getScoreTone(val)}>
               <span className="font-mono-num font-semibold">{val}/100</span>
@@ -623,36 +617,26 @@ export default function CandidatesCRMPage() {
       },
       {
         id: 'accessStatus',
-        accessorFn: (r) => getAccessSourceInfo(r).label,
+        accessorFn: (r) =>
+          r.isUnlocked || r.unlocked || r.accessStatus === 'unlocked'
+            ? 'Unlocked'
+            : '50% Teaser',
         header: 'Access',
-        cell: ({ row }) => <AccessSourceBadge lead={row.original} />,
-      },
-      {
-        id: 'v2Status',
-        accessorFn: (r) => listRowV2Badges(r).map((b) => b.label).join(' '),
-        header: 'V2',
-        cell: ({ row }) => {
-          const badges = listRowV2Badges(row.original);
-          if (badges.length === 0) {
-            return <span className="text-slate-400">—</span>;
-          }
+        cell: ({ getValue }) => {
+          const val = getValue();
           return (
-            <div className="flex max-w-[180px] flex-wrap gap-1">
-              {badges.map((b) => (
-                <Badge key={b.key} tone={b.tone} className="whitespace-normal">
-                  <span title={b.title}>{b.label}</span>
-                </Badge>
-              ))}
-            </div>
+            <Badge tone={val === 'Unlocked' ? 'emerald' : 'amber'}>
+              {val}
+            </Badge>
           );
         },
       },
       {
         id: 'pipelineStage',
-        accessorFn: (r) => r.leadStage || r.pipelineStage || 'new',
+        accessorFn: (r) => s63(r.leadStage) || s63(r.pipelineStage) || 'new',
         header: 'Stage',
         cell: ({ getValue }) => {
-          const val = String(getValue() || 'new').toLowerCase();
+          const val = (s63(getValue()) || 'new').toLowerCase();
           const toneMap = {
             new: 'neutral',
             scheduled: 'emerald',
@@ -682,63 +666,49 @@ export default function CandidatesCRMPage() {
       },
       {
         id: 'runCost',
-        accessorFn: (r) => runCostForMode(r, isOrOnly).usd,
-        header: () =>
-          isOrOnly ? 'Run Cost (OpenRouter only)' : 'Run Cost (All cost)',
-        cell: ({ row, getValue }) => {
+        accessorFn: (r) => {
+          const total = chartNumber(r.aiCostUsd ?? r.runCostUsd ?? r.costUsd ?? 0);
+          if (isOrOnly) {
+            return chartNumber(
+              r.openrouterCostUsd ??
+                r.orCostUsd ??
+                (r.costBreakdown?.apify != null
+                  ? Math.max(0, total - chartNumber(r.costBreakdown.apify))
+                  : total)
+            );
+          }
+          return total;
+        },
+        header: () => (isOrOnly ? 'Run Cost (OR)' : 'Run Cost (All)'),
+        cell: ({ getValue }) => {
           const usd = getValue();
-          const { estimated } = runCostForMode(row.original, isOrOnly);
           return (
-            <span
-              className="font-mono-num text-[11px] text-slate-600"
-              title={
-                estimated
-                  ? 'Includes an Apify estimate — the actual scrape charge was not returned for this run'
-                  : undefined
-              }
-            >
-              {estimated ? '~' : ''}
+            <span className="font-mono-num text-[11px] text-slate-600">
               {formatCostUsd(usd)} / {formatCostInr(usd)}
-              {estimated ? ' (est.)' : ''}
             </span>
           );
         },
       },
       {
-        id: 'attempts',
-        accessorFn: (r) => {
-          const times = (Array.isArray(r.attempts) ? r.attempts : [])
-            .map((a) => new Date(a?.attemptedAt || a?.reportGeneratedAt || 0).getTime())
-            .filter((t) => Number.isFinite(t) && t > 0);
-          return times.length
-            ? Math.max(...times)
-            : new Date(r.createdAt || 0).getTime() || 0;
-        },
-        header: 'Attempt / Report (IST)',
-        cell: ({ row }) => {
-          const latest = latestAttemptDisplay(row.original);
-          if (!latest) return <span className="text-slate-400">—</span>;
-          return (
-            <div className="min-w-[170px] text-[11px] leading-snug">
-              <div className="font-mono-num font-medium whitespace-nowrap text-[#0F172A]">
-                {latest.isFallback ? 'Created ' : 'Attempt '}
-                {latest.attemptedAt || '—'}
-                {!latest.isFallback && latest.count > 1 && (
-                  <span className="ml-1 text-slate-400">({latest.count} attempts)</span>
-                )}
-              </div>
-              <div className="font-mono-num whitespace-nowrap text-slate-500">
-                {latest.isFallback
-                  ? latest.reportGeneratedAt
-                    ? `Updated ${latest.reportGeneratedAt}`
-                    : 'Attempts data not returned'
-                  : latest.reportGeneratedAt
-                    ? `Report ${latest.reportGeneratedAt}`
-                    : 'Report not generated'}
-              </div>
-            </div>
-          );
-        },
+        id: 'callBooked',
+        accessorFn: (r) => r.callBooked === true || r.isCallBooked === true,
+        header: 'Call Booked',
+        cell: ({ getValue }) =>
+          getValue() ? (
+            <Badge tone="emerald">Booked</Badge>
+          ) : (
+            <span className="text-xs text-slate-400">No</span>
+          ),
+      },
+      {
+        id: 'createdAt',
+        accessorKey: 'createdAt',
+        header: 'Created',
+        cell: ({ getValue }) => (
+          <span className="font-mono-num text-[11px] text-slate-500">
+            {formatDate(getValue())}
+          </span>
+        ),
       },
       {
         id: 'actions',
@@ -746,9 +716,8 @@ export default function CandidatesCRMPage() {
         enableSorting: false,
         cell: ({ row }) => {
           const r = row.original;
-          const unlocked = Boolean(
-            r.isUnlocked || r.unlocked || r.accessStatus === 'unlocked'
-          );
+          const unlocked =
+            r.isUnlocked === true || r.unlocked === true || r.accessStatus === 'unlocked';
           return (
             <div className="flex items-center gap-1">
               <button
@@ -1026,14 +995,12 @@ export default function CandidatesCRMPage() {
             <Skeleton className="h-64 w-full" />
           </Surface>
         ) : (
-          <Suspense fallback={<Surface className="p-5"><Skeleton className="h-64 w-full" /></Surface>}>
           <KanbanBoard
             leads={filteredData}
             onMoveStage={handleMoveStage}
             onSelectLead={setSelectedLead}
             onQuickUnlock={handleQuickUnlock}
           />
-          </Suspense>
         )
       ) : (
         <Surface className="overflow-hidden">
@@ -1226,13 +1193,11 @@ export default function CandidatesCRMPage() {
 
       <AnimatePresence>
         {selectedLead && (
-          <Suspense fallback={null}>
-            <CandidateDossierDrawer
+          <CandidateDossierDrawer
             lead={selectedLead}
             onClose={() => setSelectedLead(null)}
             onUpdated={loadLeads}
           />
-          </Suspense>
         )}
       </AnimatePresence>
     </div>

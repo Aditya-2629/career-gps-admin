@@ -1,5 +1,7 @@
 import React from 'react';
 import { AlertCircle, RefreshCw } from 'lucide-react';
+const s72=(v)=>typeof v==='string'?v:''; // Round72 array className/tone/size asal fake nahi
+const s69=(v)=>typeof v==='string'?v:(typeof v==='number'&&Number.isFinite(v)?String(v):''); // Round69 array naam/label asal fake nahi
 
 const TONE_MAP = {
   neutral: 'bg-slate-100 text-slate-700 border-slate-200',
@@ -19,8 +21,8 @@ export function Badge({ children, tone = 'neutral', className = '' }) {
   return (
     <span
       className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium leading-4 whitespace-nowrap ${
-        TONE_MAP[tone] || TONE_MAP.neutral
-      } ${className}`}
+        TONE_MAP[s72(tone)] || TONE_MAP.neutral
+      } ${s72(className)}`}
     >
       {children}
     </span>
@@ -30,7 +32,7 @@ export function Badge({ children, tone = 'neutral', className = '' }) {
 export function Surface({ children, className = '' }) {
   return (
     <div
-      className={`rounded-xl border border-[#E2E8F0] bg-white ${className}`}
+      className={`rounded-xl border border-[#E2E8F0] bg-white ${s72(className)}`}
     >
       {children}
     </div>
@@ -42,10 +44,10 @@ export function SectionHeader({ title, subtitle, actions }) {
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div>
         <h1 className="text-[18px] font-semibold tracking-[-0.02em] text-[#0F172A]">
-          {title}
+          {s69(title)}
         </h1>
         {subtitle && (
-          <p className="mt-0.5 text-[13px] text-slate-500">{subtitle}</p>
+          <p className="mt-0.5 text-[13px] text-slate-500">{s69(subtitle)}</p>
         )}
       </div>
       {actions && <div className="flex items-center gap-2">{actions}</div>}
@@ -56,7 +58,7 @@ export function SectionHeader({ title, subtitle, actions }) {
 export function Skeleton({ className = 'h-4 w-full' }) {
   return (
     <div
-      className={`animate-pulse rounded-md bg-slate-200/70 ${className}`}
+      className={`animate-pulse rounded-md bg-slate-200/70 ${s72(className)}`}
       aria-hidden="true"
     />
   );
@@ -70,9 +72,9 @@ export function EmptyState({ icon: Icon, title, description, action }) {
           <Icon className="h-5 w-5" />
         </div>
       )}
-      <p className="text-sm font-medium text-[#0F172A]">{title}</p>
+      <p className="text-sm font-medium text-[#0F172A]">{s69(title)}</p>
       {description && (
-        <p className="mt-1 max-w-md text-xs text-slate-500">{description}</p>
+        <p className="mt-1 max-w-md text-xs text-slate-500">{s69(description)}</p>
       )}
       {action && <div className="mt-4">{action}</div>}
     </div>
@@ -88,7 +90,7 @@ export function ErrorBanner({ error, onRetry }) {
     >
       <div className="flex items-center gap-2">
         <AlertCircle className="h-4 w-4 shrink-0 text-rose-600" />
-        <span>{typeof error === 'string' ? error : error.message}</span>
+        <span>{typeof error === 'string' ? error : s69(error?.message)}</span>
       </div>
       {onRetry && (
         <button
@@ -134,8 +136,8 @@ export function Button({
   return (
     <button
       className={`inline-flex cursor-pointer items-center justify-center rounded-lg font-medium transition-colors duration-150 disabled:cursor-not-allowed ${
-        variants[variant] || variants.primary
-      } ${sizes[size] || sizes.md} ${className}`}
+        variants[s72(variant)] || variants.primary
+      } ${sizes[s72(size)] || sizes.md} ${s72(className)}`}
       {...props}
     >
       {children}

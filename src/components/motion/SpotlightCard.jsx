@@ -3,6 +3,10 @@ import React, { useRef, useState, useCallback } from 'react';
 /**
  * Card surface with a subtle mouse-following Crafture Forest-Green spotlight effect.
  */
+// Round71: array className/spotlightColor/size coercion se asal
+// style fake — s71/n71 guard, children React-node salamat.
+const s71 = (v) => (typeof v === 'string' ? v : '');
+const n71 = (v, d) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 export default function SpotlightCard({
   children,
   className = '',
@@ -34,7 +38,7 @@ export default function SpotlightCard({
       onMouseMove={handleMouseMove}
       onMouseEnter={handleMouseEnter}
       onMouseLeave={handleMouseLeave}
-      className={`relative overflow-hidden rounded-xl border border-[#E2E8F0] bg-white transition-all duration-200 hover:border-emerald-200/80 hover:shadow-sm ${className}`}
+      className={`relative overflow-hidden rounded-xl border border-[#E2E8F0] bg-white transition-all duration-200 hover:border-emerald-200/80 hover:shadow-sm ${s71(className)}`}
       {...props}
     >
       {/* Radial Spotlight Glow */}
@@ -42,7 +46,7 @@ export default function SpotlightCard({
         className="pointer-events-none absolute -inset-px transition-opacity duration-300"
         style={{
           opacity,
-          background: `radial-gradient(${size}px circle at ${position.x}px ${position.y}px, ${spotlightColor}, transparent 80%)`,
+          background: `radial-gradient(${n71(size, 360)}px circle at ${position.x}px ${position.y}px, ${s71(spotlightColor) || 'rgba(21, 128, 61, 0.08)'}, transparent 80%)`,
         }}
       />
       <div className="relative z-10">{children}</div>

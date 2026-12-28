@@ -5,10 +5,13 @@ import { api } from '../../lib/api';
 import { formatDate } from '../../lib/format';
 import { Badge, Button, Skeleton, ErrorBanner } from '../ui/Primitives';
 import { useToast } from '../ui/ToastProvider';
+import { SpecializationTag, GateChip, RelevantJdCount } from './SpecializationTag';
+import { chartNumber } from '../../lib/chartNumbers'; // Round61: ['80'] JD count/weight fake nahi
+const s66 = (v) => (typeof v === 'string' ? v : ''); // Round66: array bucket/JD title/company/category asal fake nahi
 
 export default function BucketInspectorDrawer({ bucket, onClose, onUpdated }) {
   const toast = useToast();
-  const bucketKey = bucket?.bucketKey || bucket?.key || bucket?._id;
+  const bucketKey = s66(bucket?.bucketKey) || s66(bucket?.key) || s66(bucket?._id);
   const [tab, setTab] = useState('skills');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -44,18 +47,14 @@ export default function BucketInspectorDrawer({ bucket, onClose, onUpdated }) {
         }
       }
       if (skillsRes.status === 'fulfilled') {
-        const totalJds = Number(
-          skillsRes.value?.totalJds ?? bucket?.jobCount ?? bucket?.jdCount ?? 0
-        );
+        const totalJds = chartNumber(skillsRes.value?.totalJds ?? bucket?.jobCount ?? bucket?.jdCount ?? 0);
         const s =
           skillsRes.value?.skills ||
           skillsRes.value?.taxonomy ||
           skillsRes.value?.data ||
           (Array.isArray(skillsRes.value) ? skillsRes.value : []);
         const mapped = s.map((item) => {
-          const jdCount = Number(
-            item.jdCount ?? item.count ?? item.occurrences ?? item.frequency ?? 0
-          );
+          const jdCount = chartNumber(item.jdCount ?? item.count ?? item.occurrences ?? item.frequency ?? 0);
           const rawWeight =
             item.weight ??
             item.weightage ??
@@ -64,18 +63,18 @@ export default function BucketInspectorDrawer({ bucket, onClose, onUpdated }) {
             item.score;
           const computedWeight =
             rawWeight !== undefined && rawWeight !== null
-              ? Number(rawWeight)
+              ? chartNumber(rawWeight)
               : totalJds > 0 && jdCount > 0
                 ? Math.round((jdCount / totalJds) * 100)
                 : 0;
-          const rawCat = String(item.category || (item.isCore ? 'Core' : 'Bonus')).toLowerCase();
+          const rawCat = (s66(item.category) || (item.isCore ? 'Core' : 'Bonus')).toLowerCase();
           const normalizedCat = rawCat === 'supporting' ? 'Supporting' : (rawCat === 'bonus' ? 'Bonus' : 'Core');
           return {
-            name: item.name || item.skill || item.skillName || '',
+            name: typeof item.name === 'string' ? item.name : typeof item.skill === 'string' ? item.skill : typeof item.skillName === 'string' ? item.skillName : '',
             category: normalizedCat,
             weight: computedWeight,
             jdCount,
-            totalJds: Number(item.totalJds ?? totalJds),
+            totalJds: chartNumber(item.totalJds ?? totalJds),
           };
         });
         mapped.sort((a, b) => b.weight - a.weight);
@@ -103,7 +102,7 @@ export default function BucketInspectorDrawer({ bucket, onClose, onUpdated }) {
         skillName: addedName,
         name: addedName,
         category: newCategory,
-        weight: Number(newWeight),
+        weight: chartNumber(newWeight),
       });
       setNewSkill('');
       toast.success(`Added ${addedName} (${newWeight}%) to ${bucketKey}`, 'Skill Added');
@@ -128,7 +127,7 @@ export default function BucketInspectorDrawer({ bucket, onClose, onUpdated }) {
             skillName: s.name,
             name: s.name,
             category: s.category,
-            weight: Number(s.weight),
+            weight: chartNumber(s.weight),
           })
         )
       );
@@ -159,7 +158,7 @@ export default function BucketInspectorDrawer({ bucket, onClose, onUpdated }) {
     setError('');
     try {
       await api.deleteBucketJd(bucketKey, jdId);
-      setJds((prev) => prev.filter((j) => String(j._id || j.id) !== String(jdId)));
+      setJds((prev) => prev.filter((j) => { const jid = typeof j._id === 'string' ? j._id : (typeof j.id === 'string' ? j.id : ''); return !(jid !== '' && typeof jdId === 'string' && jid === jdId); })); // Round79 array jd id fake delete nahi
       onUpdated?.();
     } catch (err) {
       setError(err.message || 'Failed to delete JD.');
@@ -186,11 +185,13 @@ export default function BucketInspectorDrawer({ bucket, onClose, onUpdated }) {
         <div className="border-b border-[#E2E8F0] bg-[#F8FAFC] px-6 py-4">
           <div className="flex items-start justify-between gap-3">
             <div>
-              <h2 className="text-base font-semibold text-[#0F172A]">
-                {bucket?.roleName || bucket?.label || bucketKey}
+              <h2 className="flex flex-wrap items-center gap-2 text-base font-semibold text-[#0F172A]">
+                {s66(bucket?.roleName) || s66(bucket?.label) || bucketKey}
+                {bucket && <SpecializationTag bucket={bucket} />}
+                {bucket && <GateChip bucket={bucket} />}
               </h2>
               <p className="font-mono-num mt-0.5 text-xs text-slate-500">
-                {bucketKey} · {skills.length} skills · {jds.length} JDs
+                {bucketKey} · {bucket && <RelevantJdCount bucket={bucket} />} · {skills.length} skills · {jds.length} JDs
               </p>
             </div>
             <button
@@ -453,10 +454,10 @@ export default function BucketInspectorDrawer({ bucket, onClose, onUpdated }) {
                     >
                       <div className="min-w-0">
                         <div className="truncate text-xs font-semibold text-[#0F172A]">
-                          {jd.title || jd.jobTitle || 'Untitled JD'}
+                          {s66(jd.title) || s66(jd.jobTitle) || 'Untitled JD'}
                         </div>
                         <div className="mt-0.5 flex items-center gap-2 text-[11px] text-slate-500">
-                          <span>{jd.company || jd.companyName || '—'}</span>
+                          <span>{s66(jd.company) || s66(jd.companyName) || '—'}</span>
                           <span>·</span>
                           <span className="font-mono-num">
                             {formatDate(jd.postedAt || jd.createdAt)}

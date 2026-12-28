@@ -1,60 +1,44 @@
+import { isAllowedApiBaseUrl as isAllowedApiBaseUrlPure } from './apiBaseGuard'; // Round28 token sirf apne host ko
+
 const TOKEN_KEY = 'cgps_admin_token';
 const BASE_URL_KEY = 'cgps_api_base_url';
 
 export const PRESET_BACKENDS = [
   { label: 'Localhost (:5000)', url: 'http://localhost:5000' },
-  { label: 'Production (careergps.api.crafture.me)', url: 'https://careergps.api.crafture.me' },
+  { label: 'Render Production', url: 'https://carrer-gps-asess.onrender.com' },
 ];
 
-const isLocalHost =
-  typeof window !== 'undefined' &&
-  (window.location.hostname === 'localhost' ||
-    window.location.hostname === '127.0.0.1');
-
-const envApiUrl =
-  import.meta.env.VITE_API_BASE_URL &&
-  !import.meta.env.VITE_API_BASE_URL.includes('onrender.com')
-    ? import.meta.env.VITE_API_BASE_URL
-    : '';
-
 export const DEFAULT_API_BASE_URL =
-  envApiUrl ||
-  (isLocalHost ? 'http://localhost:5000' : 'https://careergps.api.crafture.me');
+  import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000';
 
-export function getCandidateAppBaseUrl() {
-  const envAppUrl =
-    import.meta.env.VITE_CANDIDATE_APP_URL &&
-    !import.meta.env.VITE_CANDIDATE_APP_URL.includes('onrender.com')
-      ? import.meta.env.VITE_CANDIDATE_APP_URL
-      : '';
-  return (
-    envAppUrl ||
-    (isLocalHost ? 'http://localhost:5173' : 'https://careergps.crafture.me')
-  ).replace(/\/+$/, '');
+export function isAllowedApiBaseUrl(url) {
+  return isAllowedApiBaseUrlPure(url, DEFAULT_API_BASE_URL);
 }
 
 export function getApiBaseUrl() {
   // Same-origin proxy (27 Dec CORS permanent fix): on the production admin
   // domain, /api is rewritten by Vercel to the backend (vercel.json), so
-  // there is no cross-origin request and no CORS, even while the backend
+  // there is no cross-origin request and no CORS — even while the backend
   // restarts during a deploy. Ignore any old absolute URL saved earlier.
   if (typeof window !== 'undefined' && window.location.hostname.endsWith('.crafture.me')) {
     return '';
   }
-  const saved = localStorage.getItem(BASE_URL_KEY);
-  if (saved && saved.includes('onrender.com')) {
-    localStorage.removeItem(BASE_URL_KEY);
-    return DEFAULT_API_BASE_URL.replace(/\/+$/, '');
-  }
-  return (saved || DEFAULT_API_BASE_URL).replace(/\/+$/, '');
+  const stored = localStorage.getItem(BASE_URL_KEY);
+  // Round28: purana poisoned/evil stored URL ignore — default par wapas.
+  const chosen = stored && isAllowedApiBaseUrl(stored) ? stored : DEFAULT_API_BASE_URL;
+  return String(chosen || '').replace(/\/+$/, '');
 }
 
 export function setApiBaseUrl(url) {
-  if (!url) {
+  // Round55: array URL String() se stored ho jaata tha.
+  if (typeof url !== 'string' || !url.trim()) {
     localStorage.removeItem(BASE_URL_KEY);
-  } else {
-    localStorage.setItem(BASE_URL_KEY, url.trim().replace(/\/+$/, ''));
+    return true;
   }
+  const clean = url.trim().replace(/\/+$/, '');
+  if (!isAllowedApiBaseUrl(clean)) return false; // Round28 evil host par token nahi
+  localStorage.setItem(BASE_URL_KEY, clean);
+  return true;
 }
 
 export function getAuthToken() {
@@ -78,7 +62,8 @@ export function getAuthToken() {
 }
 
 export function setAuthToken(token) {
-  if (token) {
+  // Round55: array/object token localStorage mein String() ban jaata tha.
+  if (typeof token === 'string' && token) {
     localStorage.setItem(TOKEN_KEY, token);
   } else {
     localStorage.removeItem(TOKEN_KEY);
@@ -89,12 +74,23 @@ export function clearAuthToken() {
   localStorage.removeItem(TOKEN_KEY);
 }
 
+export function safeDecodeFilename(raw) {
+  // Round44: filename mein akela '%' (resume-100%-final.docx) par
+  // decodeURIComponent URIError phenkta tha — blob aa gaya, download
+  // crash. Garbage encoding par asal naam hi fallback hai.
+  // Round51: filename object/true passthrough, ['a%20b'] asal naam fake.
+  if (typeof raw !== 'string' || !raw) return null;
+  try { return decodeURIComponent(raw); } catch { return raw; }
+}
+
 function buildQuery(params = {}) {
   const search = new URLSearchParams();
-  Object.entries(params).forEach(([k, v]) => {
-    if (v !== undefined && v !== null && v !== '') {
-      search.set(k, String(v));
-    }
+  Object.entries(params || {}).forEach(([k, v]) => {
+    // Round44: object/array/NaN query mein '[object Object]'/'NaN' ban ke
+    // backend filter kharab karta tha — sirf asal scalar jaaye.
+    if (typeof v === 'string' && v !== '') search.set(k, v);
+    else if (typeof v === 'number' && Number.isFinite(v)) search.set(k, String(v));
+    else if (typeof v === 'boolean') search.set(k, String(v));
   });
   const str = search.toString();
   return str ? `?${str}` : '';
@@ -104,17 +100,11 @@ function emitApiError(detail) {
   window.dispatchEvent(new CustomEvent('cgps:api-error', { detail }));
 }
 
-/* Pages that show their own plain-language error state (e.g. Errors page)
- * pass suppressGlobalError so the shell banner does not duplicate it. */
-function maybeEmitApiError(options, detail) {
-  if (!options?.suppressGlobalError) emitApiError(detail);
-}
-
 export function clearGlobalApiError() {
   window.dispatchEvent(new CustomEvent('cgps:api-clear'));
 }
 
-async function requestRaw(path, options = {}) {
+async function request(path, options = {}) {
   const token = getAuthToken();
   const baseUrl = getApiBaseUrl();
   const method = (options.method || 'GET').toUpperCase();
@@ -146,7 +136,7 @@ async function requestRaw(path, options = {}) {
     err.url = fullUrl;
     err.endpoint = `${method} ${path}`;
     err.isNetworkError = true;
-    maybeEmitApiError(options, {
+    emitApiError({
       status: 0,
       url: fullUrl,
       endpoint: `${method} ${path}`,
@@ -180,7 +170,7 @@ async function requestRaw(path, options = {}) {
       err.status = res.status;
       err.url = fullUrl;
       err.endpoint = `${method} ${path}`;
-      maybeEmitApiError(options, {
+      emitApiError({
         status: res.status,
         url: fullUrl,
         endpoint: `${method} ${path}`,
@@ -193,7 +183,7 @@ async function requestRaw(path, options = {}) {
     const match = disposition.match(
       /filename\*?=(?:UTF-8'')?["']?([^"';]+)["']?/i
     );
-    return { blob, filename: match ? decodeURIComponent(match[1]) : null };
+    return { blob, filename: match ? safeDecodeFilename(match[1]) : null };
   }
 
   const text = await res.text();
@@ -212,19 +202,12 @@ async function requestRaw(path, options = {}) {
     err.url = fullUrl;
     err.endpoint = `${method} ${path}`;
     err.data = data;
-    /* V2 ship-gate refusal (409): the delivery modal shows the reasons and
-       offers an explicit override inline, so no global error banner. */
-    const shipGate = data?.shipGate || data?.data?.shipGate || null;
-    if (res.status === 409 && shipGate) {
-      err.shipGate = shipGate;
-    } else {
-      maybeEmitApiError(options, {
-        status: res.status,
-        url: fullUrl,
-        endpoint: `${method} ${path}`,
-        message,
-      });
-    }
+    emitApiError({
+      status: res.status,
+      url: fullUrl,
+      endpoint: `${method} ${path}`,
+      message,
+    });
     throw err;
   }
 
@@ -235,52 +218,27 @@ export function triggerBlobDownload(blob, fallbackName) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = fallbackName;
+  // Round51: download naam object/true '[object Object]'/'true' banta tha.
+  a.download = typeof fallbackName === 'string' && fallbackName.trim()
+    ? fallbackName : 'download';
   document.body.appendChild(a);
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-/* PERF (27 Dec 2026): shell + overview + CRM asked the same heavy GETs
- * at the same time (overview/balance/settings/leads), each paying a
- * ~330ms Mongo round-trip on a far-away DB. In-flight dedupe for every
- * GET + a 10s cache for the heavy read-only admin endpoints. Any
- * mutation or the manual refresh button clears the cache, so unlock /
- * stage changes never show stale data. */
-const _inflightGets = new Map();
-const _getCache = new Map();
-const CACHEABLE_GET = [
-  '/api/admin/analytics/overview',
-  '/api/admin/telemetry/openrouter-balance',
-  '/api/admin/settings',
-  '/api/admin/leads?',
-  '/api/admin/leads/stats',
-  '/api/admin/stats',
-];
-if (typeof window !== 'undefined') {
-  window.addEventListener('cgps:refresh', () => _getCache.clear());
-}
-async function request(path, options = {}) {
-  const method = (options.method || 'GET').toUpperCase();
-  if (method !== 'GET' || options.responseType === 'blob') {
-    _getCache.clear();
-    return requestRaw(path, options);
-  }
-  const cacheable = CACHEABLE_GET.some((prefix) => path.startsWith(prefix));
-  if (cacheable) {
-    const hit = _getCache.get(path);
-    if (hit && Date.now() - hit.at < 10000) return hit.data;
-  }
-  if (_inflightGets.has(path)) return _inflightGets.get(path);
-  const promise = requestRaw(path, options)
-    .then((data) => {
-      if (cacheable) _getCache.set(path, { at: Date.now(), data });
-      return data;
-    })
-    .finally(() => _inflightGets.delete(path));
-  _inflightGets.set(path, promise);
-  return promise;
+// Round48: candidateName/version object ho to filename
+// "object-object-[object Object]-resume.docx" aur URL mein
+// version=%5Bobject%20Object%5D jaata tha — sirf asal string, baaki default.
+export function safeResumeDownload(candidateName, version) {
+  const safeVersion = typeof version === 'string' && /^[a-z][a-z0-9_-]*$/i.test(version.trim())
+    ? version.trim() : 'updated';
+  const safeName = (typeof candidateName === 'string' && candidateName.trim()
+    ? candidateName : 'candidate')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '') || 'candidate';
+  return { safeName, safeVersion, filename: `${safeName}-${safeVersion}-resume.docx` };
 }
 
 export const api = {
@@ -298,12 +256,12 @@ export const api = {
   getAnalyticsOverview: () => request('/api/admin/analytics/overview'),
   getPosthogAnalytics: () => request('/api/admin/analytics/posthog'),
   deleteGhostLead: (sessionId) =>
-    request(`/api/admin/analytics/ghosts/${encodeURIComponent(sessionId)}`, {
+    request(`/api/admin/analytics/ghost-leads/${encodeURIComponent(sessionId)}`, {
       method: 'DELETE',
     }),
   exportGhostLeadsCsv: async () => {
     const { blob, filename } = await request(
-      '/api/admin/analytics/ghosts/export.csv',
+      '/api/admin/analytics/ghost-leads/export.csv',
       { responseType: 'blob' }
     );
     triggerBlobDownload(blob, filename || 'ghost-leads.csv');
@@ -343,23 +301,6 @@ export const api = {
   // Candidates, Leads & Dual DOCX
   getLeads: (params) => request(`/api/admin/leads${buildQuery(params)}`),
   getLeadsStats: () => request('/api/admin/leads/stats'),
-
-  // Access Codes / Coupons
-  listAccessCodes: (params) =>
-    request(`/api/admin/access-codes${buildQuery(params)}`),
-  bulkGenerateAccessCodes: ({ count, batchLabel, expiresAt }) =>
-    request('/api/admin/access-codes/bulk-generate', {
-      method: 'POST',
-      body: JSON.stringify({
-        count,
-        batchLabel,
-        ...(expiresAt ? { expiresAt } : {}),
-      }),
-    }),
-  revokeAccessCode: (id) =>
-    request(`/api/admin/access-codes/${encodeURIComponent(id)}/revoke`, {
-      method: 'POST',
-    }),
   exportLeadsCsv: async (params) => {
     const { blob, filename } = await request(
       `/api/admin/leads/export.csv${buildQuery(params)}`,
@@ -367,79 +308,39 @@ export const api = {
     );
     triggerBlobDownload(blob, filename || 'crafture-leads.csv');
   },
-  getLeadDossier: (id) => request(`/api/admin/leads/${id}/dossier`),
+  getLeadDossier: (id) => request(`/api/admin/leads/${encodeURIComponent(id)}/dossier`),
   updateLead: (id, payload) =>
-    request(`/api/admin/leads/${id}`, {
+    request(`/api/admin/leads/${encodeURIComponent(id)}`, {
       method: 'PATCH',
       body: JSON.stringify(payload),
     }),
   overrideBullet: (id, payload) =>
-    request(`/api/admin/leads/${id}/override-bullet`, {
+    request(`/api/admin/leads/${encodeURIComponent(id)}/override-bullet`, {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
   unlockLead: (id) =>
-    request(`/api/admin/leads/${id}/unlock`, { method: 'POST' }),
+    request(`/api/admin/leads/${encodeURIComponent(id)}/unlock`, { method: 'POST' }),
   deleteLead: (id) =>
-    request(`/api/admin/users/${id}`, { method: 'DELETE' }),
+    request(`/api/admin/users/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   deliverLead: (id, payload) =>
-    request(`/api/admin/leads/${id}/deliver`, {
+    request(`/api/admin/leads/${encodeURIComponent(id)}/deliver`, {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
-  deliverFullReport: (id, payload) =>
-    request(`/api/admin/leads/${id}/deliver`, {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
-  generateLeadPrepDoc: (leadId, force = false) =>
-    request(`/api/admin/leads/${leadId}/prep-doc/generate`, {
-      method: 'POST',
-      body: JSON.stringify({ force: Boolean(force) }),
-    }),
-  getLeadPrepDocPdfUrl: (leadId) =>
-    `${getApiBaseUrl()}/api/admin/leads/${leadId}/prep-doc/pdf`,
-  fetchLeadPrepDocPdfBlob: async (leadId) => {
-    const token = getAuthToken();
-    const res = await fetch(
-      `${getApiBaseUrl()}/api/admin/leads/${leadId}/prep-doc/pdf`,
-      {
-        headers: token
-          ? {
-              Authorization: `Bearer ${token}`,
-              'x-admin-token': token,
-            }
-          : {},
-      }
-    );
-    if (!res.ok) {
-      let msg = `Failed to fetch Prep Doc PDF (${res.status})`;
-      try {
-        const data = await res.json();
-        msg = data?.message || data?.error || msg;
-      } catch {}
-      throw new Error(msg);
-    }
-    return res.blob();
-  },
   downloadResumeDocx: async (
     userId,
     version = 'updated',
     candidateName = 'candidate'
   ) => {
+    const { safeVersion, filename: fallbackName } = safeResumeDownload(candidateName, version);
     const { blob, filename } = await request(
-      `/api/admin/users/${userId}/resume?version=${encodeURIComponent(version)}`,
+      `/api/admin/users/${encodeURIComponent(userId)}/resume?version=${encodeURIComponent(safeVersion)}`,
       { responseType: 'blob' }
     );
-    const safeName = String(candidateName || 'candidate')
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-');
-    triggerBlobDownload(
-      blob,
-      filename || `${safeName}-${version}-resume.docx`
-    );
+    triggerBlobDownload(blob, filename || fallbackName);
   },
-  getUserReport: (userId) => request(`/api/admin/users/${userId}/report`),
+  getUserReport: (userId) => request(`/api/admin/users/${encodeURIComponent(userId)}/report`),
 
   // Market Engine & Library
   getEngineConfig: () => request('/api/admin/engine/config'),
@@ -517,30 +418,10 @@ export const api = {
       body: JSON.stringify(payload),
     }),
   updateKnowledgeEntry: (id, payload) =>
-    request(`/api/admin/knowledge-base/${id}`, {
+    request(`/api/admin/knowledge-base/${encodeURIComponent(id)}`, {
       method: 'PATCH',
       body: JSON.stringify(payload),
     }),
   deleteKnowledgeEntry: (id) =>
-    request(`/api/admin/knowledge-base/${id}`, { method: 'DELETE' }),
-
-  // Error Tracking (Errors page shows its own plain-language error state,
-  // so the global shell banner is suppressed for these three calls)
-  // status=all zaroori hai: backend default sirf open bhejta hai, to
-  // resolved error refresh par gayab ho jata aur "Theek ho gaya"
-  // filter hamesha khali rehta. Groups step+code se bounded hain,
-  // limit=200 summary ke liye sahi base hai.
-  listErrors: () =>
-    request('/api/admin/errors?status=all&limit=200', {
-      suppressGlobalError: true,
-    }),
-  getErrorDetail: (id) =>
-    request(`/api/admin/errors/${encodeURIComponent(id)}`, {
-      suppressGlobalError: true,
-    }),
-  resolveError: (id) =>
-    request(`/api/admin/errors/${encodeURIComponent(id)}/resolve`, {
-      method: 'POST',
-      suppressGlobalError: true,
-    }),
+    request(`/api/admin/knowledge-base/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 };
