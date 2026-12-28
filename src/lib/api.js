@@ -251,6 +251,7 @@ export const api = {
 
   // Health
   getHealth: () => request('/api/admin/health'),
+  createPreviewLink: (id) => request(`/api/admin/leads/${encodeURIComponent(id)}/preview-link`, { method: 'POST' }),
 
   // Overview & Live Traffic (exact route: /api/admin/analytics/overview)
   getAnalyticsOverview: () => request('/api/admin/analytics/overview'),

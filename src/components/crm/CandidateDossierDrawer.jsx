@@ -421,6 +421,16 @@ export default function CandidateDossierDrawer({ lead, onClose, onUpdated }) {
     import.meta.env.VITE_CANDIDATE_APP_URL || 'http://localhost:5173'
   ).replace(/\/+$/, '');
   const reportLink = `${candidateAppBase}/report?userId=${encodeURIComponent(userId)}`;
+  // Signed preview token mint karke kholo — bare userId link candidate
+  // domain ke stale token/store se fully-unlocked ko bhi locked dikhata tha.
+  const openPreview = async () => {
+    const win = window.open('', '_blank');
+    try {
+      const r = await api.createPreviewLink(userId);
+      const url = `${reportLink}&previewToken=${encodeURIComponent(r.previewToken)}`;
+      if (win) win.location.href = url; else window.open(url, '_blank', 'noreferrer');
+    } catch (e) { if (win) win.close(); setError?.(e.message || 'Preview link failed'); }
+  };
 
   return (
     <>
@@ -587,7 +597,7 @@ export default function CandidateDossierDrawer({ lead, onClose, onUpdated }) {
                     setOverrideText={setOverrideText}
                     savingBullet={savingBullet}
                     onSaveBullet={handleSaveBullet}
-                    reportLink={reportLink}
+                    onOpenPreview={openPreview}
                   />
                 )}
 
@@ -624,7 +634,7 @@ export default function CandidateDossierDrawer({ lead, onClose, onUpdated }) {
                     setCopiedOpener={setCopiedOpener}
                     toast={toast}
                     onShowDelivery={() => setShowDelivery(true)}
-                    reportLink={reportLink}
+                    onOpenPreview={openPreview}
                     posthogUrl={dossier?.posthogProjectUrl || merged.posthogProjectUrl}
                     deletingLead={deletingLead}
                     setDeletingLead={setDeletingLead}
@@ -1072,7 +1082,7 @@ function ReportTab({
   setOverrideText,
   savingBullet,
   onSaveBullet,
-  reportLink,
+  onOpenPreview,
 }) {
   // Skills to verify — derived only from data the dossier already returns.
   // No skill names are invented: items quote the audit's own wording.
@@ -1127,15 +1137,11 @@ function ReportTab({
           <FileDown className="h-3.5 w-3.5 text-[#15803D]" />
           Inputs PDF
         </Button>
-        <a
-          href={safeHref(reportLink)}
-          target="_blank"
-          rel="noreferrer"
-          className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-[#E2E8F0] bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
-        >
+        <button type="button" onClick={onOpenPreview}
+          className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-[#E2E8F0] bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50">
           <ExternalLink className="h-3.5 w-3.5 text-[#15803D]" />
           Preview Candidate Link
-        </a>
+        </button>
       </div>
 
       {/* Scores */}
@@ -1903,16 +1909,7 @@ function CostTab({
               return (
                 <React.Fragment key={run.runId || run._id || i}>
                   {i > 0 && <span className="text-slate-400">→</span>}
-                  <a
-                    href={safeHref(
-                      run.reportUrl ||
-                      `${
-                        import.meta.env.VITE_CANDIDATE_APP_URL ||
-                        'http://localhost:5173'
-                      }/report?userId=${encodeURIComponent(run.userId || userId)}`
-                    )}
-                    target="_blank"
-                    rel="noreferrer"
+                  <button type="button" onClick={onOpenPreview}
                     className="font-mono-num inline-flex items-center gap-1 rounded bg-white px-1.5 py-0.5 font-semibold text-[#0F172A] shadow-2xs hover:text-[#15803D]"
                     title={formatDate(run.createdAt || run.date)}
                   >
@@ -1925,7 +1922,7 @@ function CostTab({
                     <span className="font-normal text-slate-400">
                       {formatDate(run.createdAt || run.date)}
                     </span>
-                  </a>
+                  </button>
                 </React.Fragment>
               );
             })}
@@ -1954,7 +1951,7 @@ function CrmTab({
   setCopiedOpener,
   toast,
   onShowDelivery,
-  reportLink,
+  onOpenPreview,
   posthogUrl,
   deletingLead,
   setDeletingLead,
@@ -2028,15 +2025,11 @@ function CrmTab({
           <PhoneCall className="h-3.5 w-3.5" />
           {merged.callBooked ? 'Call Booked ✓' : 'Mark Call Booked'}
         </Button>
-        <a
-          href={safeHref(reportLink)}
-          target="_blank"
-          rel="noreferrer"
-          className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-[#E2E8F0] bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
-        >
+        <button type="button" onClick={onOpenPreview}
+          className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-[#E2E8F0] bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50">
           <ExternalLink className="h-3.5 w-3.5 text-[#15803D]" />
           Preview Candidate Link
-        </a>
+        </button>
         {s63(posthogUrl) && (
           <a
             href={safeHref(`${s63(posthogUrl).replace(/\/+$/, '')}/persons?search=${encodeURIComponent(
