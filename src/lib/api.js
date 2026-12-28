@@ -293,6 +293,16 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
+  // Coupons (access codes)
+  getAccessCodes: (params) => request(`/api/admin/access-codes${buildQuery(params)}`),
+  bulkGenerateAccessCodes: (payload) =>
+    request('/api/admin/access-codes/bulk-generate', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  revokeAccessCode: (id) =>
+    request(`/api/admin/access-codes/${encodeURIComponent(id)}/revoke`, { method: 'POST' }),
+
   // System Storage & Maintenance
   getSystemStorage: () => request('/api/admin/system/storage'),
   cleanupOldSessions: () =>
