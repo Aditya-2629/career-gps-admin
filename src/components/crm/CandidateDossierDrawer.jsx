@@ -36,6 +36,7 @@ import { useToast } from '../ui/ToastProvider';
 import DeliveryModal from './DeliveryModal';
 import { useCostMode, CostModeToggle, COST_MODES } from '../../lib/costMode';
 import { downloadQuestionnairePdf } from '../../lib/exportQuestionnairePdf';
+import { flattenQuestionnaire } from '../../lib/questionnaireFlatten'; // Round81 nested dossier flatten
 
 // Round63: array naam/email/stage/date String()/React-render se asal fake
 const s63=(v)=>typeof v==='string'?v:'';
@@ -263,12 +264,17 @@ export default function CandidateDossierDrawer({ lead, onClose, onUpdated }) {
     dossier?.phaseScores ||
     [];
   const linkedin = dossier?.linkedinAudit || dossier?.linkedinProfile || dossier?.linkedin || {};
-  const questionnaireAnswers =
-    dossier?.questionnaireAnswers ||
-    dossier?.lead?.answers ||
-    merged?.questionnaireAnswers ||
-    merged?.answers ||
-    {};
+  // Round81: backend nested questionnaireAnswers + flat
+  // questionnaireInputs (screens90d…) bhejta hai; ProfileTab flat
+  // padhta hai — dono ko ek flat map mein merge karo, warna
+  // visa/funnel bhara hua bhi khali dikhta tha.
+  const questionnaireAnswers = flattenQuestionnaire(
+    dossier?.questionnaireAnswers,
+    dossier?.questionnaireInputs,
+    dossier?.lead?.answers,
+    merged?.questionnaireAnswers,
+    merged?.answers,
+  );
   const originalJson =
     dossier?.originalResumeJson || dossier?.originalResume || dossier?.resumeProfile || {};
   const updatedJson =
@@ -717,7 +723,7 @@ function ProfileTab({
     ? safeHref(s63(rawLinkedin))
     : '';
 
-  const jdMatchVal = pick('jdMatch', 'jdMatchPct', 'jdMatchPercentage', 'jdAlignment');
+  const jdMatchVal = pick('jdMatchPct', 'targetedMatchPct', 'jdMatch', 'jdMatchPercentage', 'jdAlignment');
   const searchMethods = toPills(
     pick('jobSearchMethods', 'searchMethods', 'jobChannels', 'channels')
   );
@@ -729,8 +735,8 @@ function ProfileTab({
     { label: 'Applications (90d)', val: pick('applications90d', 'applications', 'apps90d', 'totalApplications') },
     { label: 'Recruiter Screens', val: pick('recruiterScreens', 'hrScreens', 'screeningCalls') },
     { label: 'Assessments / OAs', val: pick('assessments', 'oas', 'onlineAssessments') },
-    { label: 'AI / Video Screens', val: pick('aiVideoScreens', 'videoScreens', 'aiScreens') },
-    { label: 'Live Technicals', val: pick('liveTechnicals', 'technicalRounds', 'techRounds') },
+    { label: 'AI / Video Screens', val: pick('aiInterviews', 'aiVideoScreens', 'videoScreens', 'aiScreens') },
+    { label: 'Live Technicals', val: pick('technicalRounds', 'liveTechnicals', 'techRounds') },
     { label: 'Final Rounds', val: pick('finalRounds', 'finals', 'onsiteRounds') },
     { label: 'Offers', val: pick('offers', 'offersCount', 'offersReceived') },
     { label: 'Offer / Joining Status', val: pick('offerStatus', 'joiningStatus') },

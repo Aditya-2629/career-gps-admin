@@ -338,10 +338,14 @@ export default function CandidatesCRMPage() {
       )
     );
     try {
-      await api.updateLead(id, { stage: targetStage });
-      // Success toast only after the API confirms the move (previously the
-      // Kanban board toasted before the call, so a failed move still
-      // reported success).
+      const res = await api.updateLead(id, { stage: targetStage });
+      // Round81: server ne asal mein stage save kiya ya nahi, response
+      // se verify karo — mismatch par optimistic move wapas lo, jhootha
+      // "Stage Updated" toast kabhi nahi.
+      const savedStage = res?.lead?.leadStage || res?.lead?.pipelineStage || res?.leadPipeline?.stage;
+      if (savedStage && savedStage !== targetStage) {
+        throw new Error(`Stage save nahi hua (server: ${savedStage}). Refresh karke phir try karo.`);
+      }
       toast.success(
         `Moved ${leadRow.name || leadRow.candidateName || 'Candidate'} to ${targetStage}`,
         'Stage Updated'
@@ -635,7 +639,7 @@ export default function CandidatesCRMPage() {
         id: 'pipelineStage',
         accessorFn: (r) => s63(r.leadStage) || s63(r.pipelineStage) || 'new',
         header: 'Stage',
-        cell: ({ getValue }) => {
+        cell: ({ getValue, row }) => {
           const val = (s63(getValue()) || 'new').toLowerCase();
           const toneMap = {
             new: 'neutral',
@@ -657,10 +661,25 @@ export default function CandidatesCRMPage() {
             placed: 'Converted',
             lost: 'Lost',
           };
+          // Round81: stage yahin se badlo — pehle sirf badge tha aur
+          // kanban drag phone/touch par chalta hi nahi tha, isliye
+          // "pipeline stage update nahi hota" lagta tha.
+          const selectVal = val === 'call_booked' ? 'scheduled' : val === 'placed' ? 'converted' : val;
           return (
-            <Badge tone={toneMap[val] || 'neutral'}>
-              {labelMap[val] || val}
-            </Badge>
+            <select
+              aria-label="Pipeline stage"
+              value={['new','scheduled','follow_up','unlocked','converted','lost'].includes(selectVal) ? selectVal : 'new'}
+              onClick={(e) => e.stopPropagation()}
+              onChange={(e) => { e.stopPropagation(); handleMoveStage(row.original, e.target.value); }}
+              className="h-7 rounded-md border border-[#E2E8F0] bg-white px-1.5 text-[11px] font-medium text-slate-700 focus:border-[#15803D] focus:outline-none"
+            >
+              <option value="new">New</option>
+              <option value="scheduled">Call Booked</option>
+              <option value="follow_up">Follow-Up</option>
+              <option value="unlocked">Unlocked</option>
+              <option value="converted">Converted</option>
+              <option value="lost">Lost</option>
+            </select>
           );
         },
       },

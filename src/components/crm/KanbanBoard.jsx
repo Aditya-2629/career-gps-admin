@@ -191,6 +191,19 @@ export default function KanbanBoard({
                         )}
                       </div>
 
+                      {/* Round81: touch par HTML5 drag nahi chalta — card par hi stage select */}
+                      <select
+                        aria-label="Move to stage"
+                        value={normalizeStage(row)}
+                        onClick={(e) => e.stopPropagation()}
+                        onChange={(e) => { e.stopPropagation(); if (e.target.value !== normalizeStage(row)) onMoveStage?.(row, e.target.value); }}
+                        className="mt-2.5 h-7 w-full rounded-md border border-[#E2E8F0] bg-white px-1.5 text-[11px] font-medium text-slate-700 focus:border-[#15803D] focus:outline-none"
+                      >
+                        {COLUMNS.map((c) => (
+                          <option key={c.key} value={c.key}>{c.label}</option>
+                        ))}
+                      </select>
+
                       <div className="mt-2.5 flex items-center justify-between border-t border-slate-100 pt-2">
                         <span className="font-mono-num text-[11px] text-slate-500">
                           {formatCostUsd(costUsd)} / {formatCostInr(costUsd)}
