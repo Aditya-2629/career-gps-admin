@@ -519,6 +519,15 @@ export default function CandidatesCRMPage() {
                     {s73(r.jobTitle)}
                   </div>
                 )}
+                {(r.resumeHeld === true || r.prepHeld === true) && (
+                  <Badge tone="rose" className="mt-0.5">Resume/prep held — safety flag</Badge>
+                )}
+                {r.resumeHeld !== true && r.needsAdminReview === true && (
+                  <Badge tone="amber" className="mt-0.5">Needs review — delivery allowed</Badge>
+                )}
+                {r.reportStale === true && (
+                  <Badge tone="sky" className="mt-0.5">New report being made</Badge>
+                )}
               </div>
             </div>
           );

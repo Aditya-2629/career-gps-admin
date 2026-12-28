@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Admin — Specialization tag + relevant JD count (SAMPLE preview)</title>
+<style>
+ body{font-family:system-ui,sans-serif;background:#F5F7F5;margin:24px;color:#0F172A}
+ .note{font-size:12px;color:#64748B;margin-bottom:12px}
+ .card{background:#fff;border:1px solid #E2E8F0;border-radius:12px;overflow:hidden;max-width:920px}
+ .head{padding:14px 20px;border-bottom:1px solid #E2E8F0;font-weight:600;font-size:14px}
+ .row{display:flex;flex-wrap:wrap;align-items:center;gap:16px;padding:14px 20px;border-bottom:1px solid #E2E8F0}
+ .name{font-size:12px;font-weight:600;min-width:280px}
+ .yoe{font-weight:400;color:#64748B}
+ .sub{font-size:11px;color:#64748B;margin-top:2px;font-family:ui-monospace,monospace}
+ .chip{display:inline-flex;align-items:center;gap:4px;border-radius:6px;padding:2px 8px;font-size:11px;font-weight:600;white-space:nowrap}
+ .spec{border:1px solid rgba(21,128,61,.4);background:rgba(21,128,61,.1);color:#15803D}
+ .ready{background:#ECFDF5;color:#047857;border:1px solid #A7F3D0;font-weight:500}
+ .thin{background:#FFFBEB;color:#92400E;border:1px solid #FDE68A;font-weight:500}
+ .unknown{background:#F1F5F9;color:#334155;border:1px solid #E2E8F0;font-weight:500}
+ .count{margin-left:auto;text-align:right;min-width:110px}
+ .count b{font-size:16px;font-family:ui-monospace,monospace}
+ .count span{font-size:11px;color:#64748B;font-weight:500}
+ .of{font-size:11px;color:#64748B;font-family:ui-monospace,monospace}
+</style></head><body>
+<p class="note"><b>SAMPLE preview — illustrative data only.</b> Mirrors Market Engine → Buckets Overview. One general pool; specialization rows are connected subsets of it (admin UI only). Live counts come from API purity/pool data.</p>
+<div class="card">
+ <div class="head">Role Buckets &amp; JD Quality Gate</div>
+ <div class="row"><div class="name">Data Analyst <span class="yoe">:: 3-5y</span>
+   <span class="chip spec">🏷 Healthcare</span> <span class="chip ready">Percentage-ready (25+)</span>
+   <div class="sub">data-analyst::healthcare::3-5 · Subset of general pool · 412 JDs in pool</div></div>
+   <div class="count"><b>27</b> <span>relevant JDs</span><div class="of">of 35 total</div></div></div>
+ <div class="row"><div class="name">Data Analyst <span class="yoe">:: 3-5y</span>
+   <span class="chip spec">🏷 Supply Chain</span> <span class="chip thin">Thin — no domain % yet</span>
+   <div class="sub">data-analyst::supply-chain::3-5 · Subset of general pool · 412 JDs in pool</div></div>
+   <div class="count"><b>8</b> <span>relevant JDs</span><div class="of">of 49 total</div></div></div>
+ <div class="row"><div class="name">Data Analyst <span class="yoe">:: 3-5y</span>
+   <div class="sub">data-analyst::3-5 · General pool · all JDs</div></div>
+   <div class="count"><b>412</b> <span>JDs in pool</span><div class="of">general pool total</div></div></div>
+ <div class="row"><div class="name">Business System Analyst <span class="yoe">:: 8+y</span>
+   <span class="chip spec">🏷 FinTech</span> <span class="chip unknown">Relevant count unknown</span>
+   <div class="sub">business-system-analyst::fintech::8+ · Subset of general pool</div></div>
+   <div class="count"><b>—</b> <span>relevant JDs</span><div class="of">count not reported by API</div></div></div>
+ <div class="row"><div class="name">Data Analyst <span class="yoe">:: 6-8y</span>
+   <span class="chip spec">🏷 Healthcare</span> <span class="chip thin">Thin — no domain % yet</span>
+   <div class="sub">data-analyst::healthcare::6-8 · Subset of general pool · 412 JDs in pool</div></div>
+   <div class="count"><b>0</b> <span>relevant JDs</span><div class="of">of 1 total</div></div></div>
+ <div class="row"><div class="name">Software Engineer <span class="yoe">:: 6-8y</span>
+   <span class="chip spec">🏷 FinTech</span> <span class="chip ready">Percentage-ready (25+)</span>
+   <div class="sub">software-engineer::fintech::6-8 · Subset of general pool · 6,200 JDs in pool</div></div>
+   <div class="count"><b>4,500</b> <span>relevant JDs</span><div class="of">of 5,000 total</div></div></div>
+<div class="row"><div class="name" style="font-weight:400;color:#64748B">Count check (sample): relevant counts are the gate-accepted part of each specialization total (Healthcare 27 of 35, Supply Chain 8 of 49) — they do not sum to the 412 pool total. General row shows no specialization tag and no gate chip; unknown counts show “—”, never an invented number. Secondary tags never double-count.</div></div>
+</div></body></html>

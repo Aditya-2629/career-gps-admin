@@ -471,6 +471,14 @@ export default function CandidateDossierDrawer({ lead, onClose, onUpdated }) {
                     )}
                     <span>{isUnlocked ? 'Full Unlocked' : '50% Teaser'}</span>
                   </Badge>
+                  {(merged.resumeHeld === true || dossier?.v2?.shipGate?.resumeHeld === true) ? (
+                    <Badge tone="rose">Resume/prep held — safety flag (report ships)</Badge>
+                  ) : (merged.needsAdminReview === true || dossier?.v2?.needsAdminReview === true) ? (
+                    <Badge tone="amber">Needs review — delivery allowed</Badge>
+                  ) : null}
+                  {(merged.reportStale === true || dossier?.v2?.reportStale === true) && (
+                    <Badge tone="sky">New report being made — this is the previous report</Badge>
+                  )}
                   <Badge tone="neutral">
                     <span className="font-mono-num">
                       AI Cost ({isOrOnly ? 'OR' : 'All'}): {formatCostUsd(displayedTotal)} /{' '}

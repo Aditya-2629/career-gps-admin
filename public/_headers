@@ -1,0 +1,9 @@
+# Round28 admin CSP — vercel.json ke saath same rakho (test dono barabar assert karta hai).
+# Cloudflare wrangler static-assets path ke liye; Vercel par yeh file sirf copy hoti hai.
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; media-src 'self' data: blob:; connect-src 'self' https://*.crafture.me https://*.onrender.com http://localhost:5000 http://127.0.0.1:5000; worker-src 'self' blob:; child-src 'self' blob:; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; manifest-src 'self'
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Referrer-Policy: no-referrer
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=(), bluetooth=()
+  Cross-Origin-Opener-Policy: same-origin-allow-popups
