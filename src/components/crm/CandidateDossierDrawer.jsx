@@ -69,6 +69,18 @@ function formatCostInr(usd) {
   return s;
 }
 
+function formatExperienceDisplay(val, unit = 'yrs') {
+  if (val === null || val === undefined) return '—';
+  const raw = String(val).trim();
+  if (!raw) return '—';
+  const deduped = raw
+    .replace(/\b(yrs?|years?|yoe)\s+\1\b/gi, '$1')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (/\b(yrs?|years?|yoe)\b/i.test(deduped)) return deduped;
+  return `${deduped} ${unit}`;
+}
+
 function renderText(val, fallback = '') {
   if (val === null || val === undefined) return fallback;
   if (typeof val === 'string') return val;
@@ -510,7 +522,9 @@ export default function CandidateDossierDrawer({ lead, onClose, onUpdated }) {
                     Target: <strong className="text-slate-700">{merged.targetRole || '—'}</strong>
                   </span>
                   {merged.yoe != null && (
-                    <span className="font-mono-num">{merged.yoe} YOE</span>
+                    <span className="font-mono-num">
+                      {formatExperienceDisplay(merged.yoe, 'YOE')}
+                    </span>
                   )}
                   <span className="font-mono-num">Created {formatDate(merged.createdAt)}</span>
                 </div>
@@ -826,8 +840,11 @@ function ProfileTab({
         <div className="rounded-lg border border-[#E2E8F0] p-3.5">
           <div className="text-[11px] text-slate-500">Experience Tier</div>
           <div className="mt-1 text-sm font-semibold text-[#0F172A]">
-            {merged.experienceTier ||
-              (merged.yoe != null ? `${merged.yoe} yrs` : '—')}
+            {merged.experienceTier
+              ? formatExperienceDisplay(merged.experienceTier, 'yrs')
+              : merged.yoe != null
+                ? formatExperienceDisplay(merged.yoe, 'yrs')
+                : '—'}
           </div>
         </div>
       </div>
@@ -857,7 +874,7 @@ function ProfileTab({
               [
                 'Experience',
                 (typeof expVal === 'string' || typeof expVal === 'number') && String(expVal).trim() !== ''
-                  ? renderVal(typeof expVal === 'number' ? `${expVal} YOE` : expVal)
+                  ? renderVal(formatExperienceDisplay(expVal, 'YOE'))
                   : renderVal(null),
               ],
               ['Location', renderVal(locationVal)],

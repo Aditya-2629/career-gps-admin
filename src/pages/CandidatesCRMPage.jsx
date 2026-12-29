@@ -595,7 +595,14 @@ export default function CandidatesCRMPage() {
               </div>
               {r.yoe != null && (
                 <div className="font-mono-num text-[11px] text-slate-500">
-                  {r.yoe} YOE
+                  {(() => {
+                    const s = String(r.yoe)
+                      .trim()
+                      .replace(/\b(yrs?|years?|yoe)\s+\1\b/gi, '$1')
+                      .replace(/\s+/g, ' ');
+                    if (!s) return '—';
+                    return /\b(yrs?|years?|yoe)\b/i.test(s) ? s : `${s} YOE`;
+                  })()}
                 </div>
               )}
             </div>

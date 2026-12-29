@@ -76,6 +76,7 @@ function computeFunnelWidths(counts, maxW = 480, minW = 120) {
 
 export default function TrafficFunnelDiagram({
   funnelData,
+  fallbackCounts = null,
   liveByStep = {},
   badge = null,
   loading = false,
@@ -91,41 +92,52 @@ export default function TrafficFunnelDiagram({
     );
   }
 
-  const stages = STAGE_CONFIG.map((stage) => {
-    let count = 0;
-    if (Array.isArray(funnelData)) {
-      const found = funnelData.find(
-        (item) =>
-          item.key === stage.key ||
-          item.step === stage.key ||
-          item.stage === stage.key
+  const mapSourceToStages = (source) =>
+    STAGE_CONFIG.map((stage) => {
+      let count = 0;
+      if (Array.isArray(source)) {
+        const found = source.find(
+          (item) =>
+            item.key === stage.key ||
+            item.step === stage.key ||
+            item.stage === stage.key
+        );
+        count = chartNumber(found?.count ?? found?.value ?? 0);
+      } else if (source && typeof source === 'object') {
+        count = chartNumber(
+          source[stage.key] ??
+            source[stage.label] ??
+            (stage.key === 'step1' ? source.resumeUpload : undefined) ??
+            (stage.key === 'step2' ? source.linkedinRole : undefined) ??
+            (stage.key === 'step3' ? source.context : undefined) ??
+            (stage.key === 'report' ? source.reportGenerated : undefined) ??
+            (stage.key === 'unlocked' ? source.fullUnlocked : undefined) ??
+            0
+        );
+      }
+
+      const activeNow = chartNumber(
+        liveByStep[stage.key] ?? liveByStep[stage.label] ?? 0
       );
-      count = chartNumber(found?.count ?? found?.value ?? 0);
-    } else if (funnelData && typeof funnelData === 'object') {
-      count = chartNumber(
-        funnelData[stage.key] ??
-          funnelData[stage.label] ??
-          (stage.key === 'step1' ? funnelData.resumeUpload : undefined) ??
-          (stage.key === 'step2' ? funnelData.linkedinRole : undefined) ??
-          (stage.key === 'step3' ? funnelData.context : undefined) ??
-          (stage.key === 'report' ? funnelData.reportGenerated : undefined) ??
-          (stage.key === 'unlocked' ? funnelData.fullUnlocked : undefined) ??
-          0
-      );
+
+      return {
+        ...stage,
+        count: Number.isFinite(count) ? count : 0,
+        activeNow: Number.isFinite(activeNow) ? activeNow : 0,
+      };
+    });
+
+  let stages = mapSourceToStages(funnelData);
+  let maxCount = Math.max(...stages.map((s) => s.count), 0);
+
+  if (maxCount === 0 && fallbackCounts) {
+    const fallbackStages = mapSourceToStages(fallbackCounts);
+    const fbMax = Math.max(...fallbackStages.map((s) => s.count), 0);
+    if (fbMax > 0) {
+      stages = fallbackStages;
+      maxCount = fbMax;
     }
-
-    const activeNow = chartNumber(
-      liveByStep[stage.key] ?? liveByStep[stage.label] ?? 0
-    );
-
-    return {
-      ...stage,
-      count: Number.isFinite(count) ? count : 0,
-      activeNow: Number.isFinite(activeNow) ? activeNow : 0,
-    };
-  });
-
-  const maxCount = Math.max(...stages.map((s) => s.count), 0);
+  }
 
   if (maxCount === 0) {
     return (

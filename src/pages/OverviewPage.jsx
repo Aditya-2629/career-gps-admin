@@ -355,41 +355,59 @@ export default function OverviewPage() {
     converted: leadStats?.stages?.converted ?? 0,
   };
 
-  // Funnel mapping (prefer PostHog verified funnel when configured;
-  // fall back to real DB completed/total counts when stepFunnel is empty
+  // Funnel mapping (prefer PostHog verified funnel when it has real counts;
+  // fall back to real DB completed/total counts when empty or all zero
   // so we never show "No funnel traffic" alongside "69/78 completed").
+  const hasPositiveCounts = (f) => {
+    if (!f) return false;
+    if (Array.isArray(f)) {
+      return f.some((it) => chartNumber(it?.count ?? it?.value ?? 0) > 0);
+    }
+    if (typeof f === 'object') {
+      return Object.values(f).some((v) => chartNumber(v) > 0);
+    }
+    return false;
+  };
+
   const stepFunnel = overview?.stepFunnel || {};
+  const dbFallbackFunnel =
+    totalLeads > 0 || completedCount > 0
+      ? {
+          landing: Math.max(visitsToday, totalLeads),
+          step1: totalLeads,
+          step2: totalLeads,
+          step3: totalLeads,
+          report: completedCount,
+          callBooked: callsBooked,
+          unlocked: leadStats?.stages?.unlocked ?? 0,
+        }
+      : null;
+
+  const stepMappedFunnel = Object.keys(stepFunnel).length
+    ? {
+        landing:
+          stepFunnel.landing ??
+          stepFunnel['0'] ??
+          stepFunnel['1'] ??
+          Math.max(visitsToday, totalLeads),
+        step1: stepFunnel.step1 ?? stepFunnel.resume ?? stepFunnel['2'] ?? 0,
+        step2: stepFunnel.step2 ?? stepFunnel.linkedin ?? stepFunnel['4'] ?? 0,
+        step3: stepFunnel.step3 ?? stepFunnel.context ?? stepFunnel['6'] ?? 0,
+        report: stepFunnel.report ?? stepFunnel['14'] ?? completedCount,
+        callBooked: callsBooked,
+        // Final funnel stage is "Full Unlocked" — it must count unlocked
+        // leads (stages.unlocked), not converted ones. The Pipeline strip
+        // below already uses stages.unlocked; the funnel must match it.
+        unlocked: leadStats?.stages?.unlocked ?? 0,
+      }
+    : null;
+
   const mappedFunnel =
-    posthogConfigured && posthog?.funnel
+    posthogConfigured && hasPositiveCounts(posthog?.funnel)
       ? posthog.funnel
-      : Object.keys(stepFunnel).length
-        ? {
-            landing:
-              stepFunnel.landing ??
-              stepFunnel['0'] ??
-              stepFunnel['1'] ??
-              Math.max(visitsToday, totalLeads),
-            step1: stepFunnel.step1 ?? stepFunnel.resume ?? stepFunnel['2'] ?? 0,
-            step2: stepFunnel.step2 ?? stepFunnel.linkedin ?? stepFunnel['4'] ?? 0,
-            step3: stepFunnel.step3 ?? stepFunnel.context ?? stepFunnel['6'] ?? 0,
-            report: stepFunnel.report ?? stepFunnel['14'] ?? completedCount,
-            callBooked: callsBooked,
-            // Final funnel stage is "Full Unlocked" — it must count unlocked
-            // leads (stages.unlocked), not converted ones. The Pipeline strip
-            // below already uses stages.unlocked; the funnel must match it.
-            unlocked: leadStats?.stages?.unlocked ?? 0,
-          }
-        : totalLeads > 0 || completedCount > 0
-          ? {
-              landing: Math.max(visitsToday, totalLeads),
-              step1: totalLeads,
-              step2: totalLeads,
-              step3: totalLeads,
-              report: completedCount,
-              callBooked: callsBooked,
-              unlocked: leadStats?.stages?.unlocked ?? 0,
-            }
-          : null;
+      : hasPositiveCounts(stepMappedFunnel)
+        ? stepMappedFunnel
+        : dbFallbackFunnel;
 
   const rawModelSource =
     llmQuotas?.byModel ||
@@ -698,9 +716,10 @@ export default function OverviewPage() {
           <TrafficFunnelDiagram
             loading={loading}
             funnelData={mappedFunnel}
+            fallbackCounts={dbFallbackFunnel}
             liveByStep={stepFunnel}
             badge={
-              posthogConfigured ? (
+              posthogConfigured && hasPositiveCounts(posthog?.funnel) ? (
                 <Badge tone="emerald">PostHog Verified</Badge>
               ) : null
             }
