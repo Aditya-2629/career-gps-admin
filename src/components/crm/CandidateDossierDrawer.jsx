@@ -69,6 +69,94 @@ function formatCostInr(usd) {
   return s;
 }
 
+function toScoreNum(val) {
+  if (val === null || val === undefined || val === '') return null;
+  if (typeof val === 'boolean') return null;
+  const n = Number(val);
+  if (!Number.isFinite(n) || n < 0) return null;
+  return n;
+}
+
+function resolveCanonicalScore(lead, dossier, merged) {
+  const candidates = [
+    merged?.overallScore,
+    merged?.healthScore,
+    dossier?.overallScore,
+    dossier?.healthScore,
+    dossier?.report?.overallScore,
+    dossier?.report?.healthScore,
+    dossier?.report?.score,
+    dossier?.diagnosis?.overallScore,
+    dossier?.diagnosis?.healthScore,
+    dossier?.diagnosis?.score,
+    dossier?.telemetry?.overallScore,
+    dossier?.telemetry?.healthScore,
+    dossier?.resumeAudit?.overallScore,
+    dossier?.resumeAudit?.atsScore,
+    merged?.atsScore,
+    merged?.resumeScore,
+    merged?.score,
+    lead?.overallScore,
+    lead?.healthScore,
+    lead?.atsScore,
+    lead?.resumeScore,
+    lead?.score,
+  ];
+  for (const c of candidates) {
+    const n = toScoreNum(c);
+    if (n !== null && n > 0) {
+      return Math.round(n <= 1 ? n * 100 : Math.min(100, n));
+    }
+  }
+  for (const c of candidates) {
+    if (toScoreNum(c) === 0) return 0;
+  }
+  return null;
+}
+
+function isPhoneSkipped(lead, dossier, qa) {
+  return Boolean(
+    lead?.phoneSkipped === true ||
+      dossier?.phoneSkipped === true ||
+      dossier?.lead?.phoneSkipped === true ||
+      qa?.phoneSkipped === true ||
+      String(
+        lead?.phoneStatus ||
+          dossier?.phoneStatus ||
+          dossier?.lead?.phoneStatus ||
+          qa?.phoneStatus ||
+          ''
+      )
+        .toLowerCase()
+        .trim() === 'skipped'
+  );
+}
+
+const GENERIC_LOCATIONS = new Set([
+  'specific metro',
+  'metro',
+  'any',
+  'any location',
+  'remote / any',
+  'unknown',
+  'n/a',
+  'na',
+  'not provided',
+]);
+
+function resolveCanonicalLocation(...vals) {
+  for (const v of vals) {
+    if (typeof v !== 'string') continue;
+    const t = v.trim();
+    if (!t) continue;
+    if (!GENERIC_LOCATIONS.has(t.toLowerCase())) return t;
+  }
+  for (const v of vals) {
+    if (typeof v === 'string' && v.trim()) return v.trim();
+  }
+  return null;
+}
+
 function formatExperienceDisplay(val, unit = 'yrs') {
   if (val === null || val === undefined) return '—';
   const raw = String(val).trim();
@@ -264,7 +352,7 @@ export default function CandidateDossierDrawer({ lead, onClose, onUpdated }) {
     merged.unlocked === true ||
     merged.accessStatus === 'unlocked' ||
     merged.accessLevel === 'full';
-  const score = merged.overallScore ?? merged.score ?? merged.atsScore ?? 0;
+  const score = resolveCanonicalScore(lead, dossier, merged);
   const bullets =
     dossier?.bullets ||
     dossier?.bulletTriage ||
@@ -288,6 +376,25 @@ export default function CandidateDossierDrawer({ lead, onClose, onUpdated }) {
     merged?.questionnaireAnswers,
     merged?.answers,
   );
+  const phoneSkipped = isPhoneSkipped(merged, dossier, questionnaireAnswers);
+  const userYoeRaw =
+    questionnaireAnswers?.yoe ??
+    questionnaireAnswers?.yearsOfExperience ??
+    questionnaireAnswers?.experience ??
+    questionnaireAnswers?.userYoe ??
+    merged?.yoe;
+  const headerCurrentRole =
+    s63(dossier?.resumeProfile?.currentRole) ||
+    s63(dossier?.originalResume?.currentRole) ||
+    s63(dossier?.originalResumeJson?.currentRole) ||
+    s63(dossier?.originalResumeJson?.contact?.title) ||
+    s63(merged.currentRole) ||
+    s63(merged.jobTitle);
+  const headerTargetGoal =
+    s63(questionnaireAnswers?.targetRole) ||
+    s63(questionnaireAnswers?.targetGoal) ||
+    s63(merged.targetRole) ||
+    s63(merged.targetGoal);
   const originalJson =
     dossier?.originalResumeJson || dossier?.originalResume || dossier?.resumeProfile || {};
   const updatedJson =
@@ -487,8 +594,10 @@ export default function CandidateDossierDrawer({ lead, onClose, onUpdated }) {
                   <h2 className="text-base font-semibold text-[#0F172A]">
                     {merged.name || merged.fullName || 'Candidate Dossier'}
                   </h2>
-                  <Badge tone={getScoreTone(score)}>
-                    <span className="font-mono-num">Score: {score}/100</span>
+                  <Badge tone={getScoreTone(score ?? 0)}>
+                    <span className="font-mono-num">
+                      Score: {score !== null ? `${score}/100` : '—'}
+                    </span>
                   </Badge>
                   <Badge tone={isUnlocked ? 'emerald' : 'amber'} className="gap-1 py-0.5">
                     {isUnlocked ? (
@@ -516,14 +625,23 @@ export default function CandidateDossierDrawer({ lead, onClose, onUpdated }) {
                 <div className="mt-1 flex flex-wrap items-center gap-3 text-xs text-slate-500">
                   <span>{merged.email || 'No email'}</span>
                   <span className="font-mono-num">
-                    {merged.phone || merged.whatsapp || 'No phone'}
+                    {phoneSkipped
+                      ? 'Phone: Skipped'
+                      : merged.phone || merged.whatsapp || 'No phone'}
                   </span>
+                  {headerCurrentRole && (
+                    <span>
+                      Current Role:{' '}
+                      <strong className="text-slate-700">{headerCurrentRole}</strong>
+                    </span>
+                  )}
                   <span>
-                    Target: <strong className="text-slate-700">{merged.targetRole || '—'}</strong>
+                    Target Goal:{' '}
+                    <strong className="text-slate-700">{headerTargetGoal || '—'}</strong>
                   </span>
-                  {merged.yoe != null && (
+                  {userYoeRaw != null && String(userYoeRaw).trim() !== '' && (
                     <span className="font-mono-num">
-                      {formatExperienceDisplay(merged.yoe, 'YOE')}
+                      {formatExperienceDisplay(userYoeRaw, 'YOE')}
                     </span>
                   )}
                   <span className="font-mono-num">Created {formatDate(merged.createdAt)}</span>
@@ -594,7 +712,9 @@ export default function CandidateDossierDrawer({ lead, onClose, onUpdated }) {
                 {activeTab === 'profile' && (
                   <ProfileTab
                     merged={merged}
+                    dossier={dossier}
                     score={score}
+                    phoneSkipped={phoneSkipped}
                     phases={phases}
                     questionnaireAnswers={questionnaireAnswers}
                     editingContact={editingContact}
@@ -658,6 +778,7 @@ export default function CandidateDossierDrawer({ lead, onClose, onUpdated }) {
                 {activeTab === 'crm' && (
                   <CrmTab
                     merged={merged}
+                    phoneSkipped={phoneSkipped}
                     score={score}
                     stage={stage}
                     setStage={setStage}
@@ -708,7 +829,9 @@ export default function CandidateDossierDrawer({ lead, onClose, onUpdated }) {
 /* ---------------- Tab 1: Profile & Funnel ---------------- */
 function ProfileTab({
   merged,
+  dossier,
   score,
+  phoneSkipped,
   phases,
   questionnaireAnswers,
   editingContact,
@@ -757,10 +880,30 @@ function ProfileTab({
 
   const fullName = pick('fullName', 'name') ?? merged.name ?? merged.fullName;
   const email = pick('email') ?? merged.email;
-  const phone = pick('phone', 'whatsapp') ?? merged.phone ?? merged.whatsapp;
-  const targetRole = pick('targetRole', 'role', 'jobTitle') ?? merged.targetRole;
-  const expVal = pick('experience', 'yoe', 'yearsOfExperience') ?? merged.yoe;
-  const locationVal = pick('location', 'city', 'country') ?? merged.location;
+  const phone = phoneSkipped
+    ? null
+    : pick('phone', 'whatsapp') ?? merged.phone ?? merged.whatsapp;
+  const currentRole =
+    s63(dossier?.resumeProfile?.currentRole) ||
+    s63(dossier?.originalResume?.currentRole) ||
+    s63(dossier?.originalResumeJson?.currentRole) ||
+    s63(dossier?.originalResumeJson?.contact?.title) ||
+    s63(merged.currentRole) ||
+    s63(merged.jobTitle) ||
+    pick('currentRole', 'jobTitle');
+  const targetGoal =
+    pick('targetRole', 'targetGoal', 'desiredRole', 'goalRole') ??
+    merged.targetRole ??
+    merged.targetGoal;
+  const expVal =
+    pick('yoe', 'yearsOfExperience', 'experience', 'userYoe') ?? merged.yoe;
+  const locationVal = resolveCanonicalLocation(
+    pick('location', 'city', 'preferredCity', 'currentCity', 'country'),
+    dossier?.lead?.location,
+    merged.location,
+    dossier?.resumeProfile?.location,
+    dossier?.originalResumeJson?.contact?.location
+  );
   const visaVal =
     pick('visaStatus', 'visa', 'workAuth', 'workAuthorization') ?? merged.visaStatus;
   const rawLinkedin =
@@ -796,7 +939,36 @@ function ProfileTab({
     pick('alreadyTried', 'whatTried', 'pastAttempts', 'triedSolutions')
   );
   const frustrationVal = pick('mainFrustration', 'frustration', 'notes', 'additionalNotes');
-  const dropOffVal = pick('dropOffStage', 'selfReportedDropOff', 'bottleneckStage', 'stuckStage');
+  const dropOffVal =
+    pick(
+      'dropOffStage',
+      'selfReportedDropOff',
+      'dropoffStage',
+      'dropOff',
+      'dropoff',
+      'bottleneckStage',
+      'stuckStage',
+      'primaryDropOff',
+      'funnelDropOff',
+      'biggestDropOff',
+      'whereStuck'
+    ) ??
+    dossier?.triage?.dropOffStage ??
+    dossier?.triage?.selfReportedDropOff ??
+    dossier?.telemetry?.triage?.dropOffStage ??
+    dossier?.diagnosis?.dropOffStage ??
+    merged.dropOffStage ??
+    merged.selfReportedDropOff ??
+    null;
+
+  const triageObj =
+    dossier?.triage ||
+    dossier?.telemetry?.triage ||
+    dossier?.adminTriage ||
+    merged?.triage ||
+    merged?.adminTriage ||
+    null;
+  const triageStatus = summarizeAuditStatus(triageObj);
 
   return (
     <div className="space-y-4">
@@ -822,7 +994,7 @@ function ProfileTab({
         <div className="rounded-lg border border-[#E2E8F0] p-3.5">
           <div className="text-[11px] text-slate-500">Overall Score</div>
           <div className="font-mono-num mt-1 text-xl font-semibold text-[#0F172A]">
-            {score}/100
+            {score !== null ? `${score}/100` : '—'}
           </div>
         </div>
         <div className="rounded-lg border border-[#E2E8F0] p-3.5">
@@ -869,10 +1041,18 @@ function ProfileTab({
             {[
               ['Full Name', renderVal(fullName)],
               ['Email', renderVal(email)],
-              ['Phone', renderVal(phone)],
-              ['Target Role', renderVal(targetRole)],
               [
-                'Experience',
+                'Phone',
+                phoneSkipped ? (
+                  <span className="italic text-slate-400">Skipped</span>
+                ) : (
+                  renderVal(phone)
+                ),
+              ],
+              ['Current Role', renderVal(currentRole)],
+              ['Target Goal', renderVal(targetGoal)],
+              [
+                'Experience (YOE)',
                 (typeof expVal === 'string' || typeof expVal === 'number') && String(expVal).trim() !== ''
                   ? renderVal(formatExperienceDisplay(expVal, 'YOE'))
                   : renderVal(null),
@@ -1060,6 +1240,41 @@ function ProfileTab({
           </dl>
         </div>
       </div>
+
+      {/* Triage Agent Output */}
+      {triageObj !== null && (
+        <div className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+              Triage Agent Output
+            </h3>
+            <Badge tone={triageStatus ? toneForStatus(triageStatus) : 'neutral'}>
+              {triageStatus || 'Present'}
+            </Badge>
+          </div>
+          {typeof triageObj === 'string' ? (
+            <p className="mt-2 text-xs leading-relaxed text-slate-700">{triageObj}</p>
+          ) : (
+            <>
+              {(triageObj.summary || triageObj.reason || triageObj.diagnosis || triageObj.message) && (
+                <p className="mt-2 text-xs leading-relaxed text-slate-700">
+                  {renderText(
+                    triageObj.summary || triageObj.reason || triageObj.diagnosis || triageObj.message
+                  )}
+                </p>
+              )}
+              <details className="mt-2 rounded border border-[#E2E8F0] bg-white">
+                <summary className="cursor-pointer px-3 py-1.5 text-[11px] font-medium text-slate-600 select-none hover:bg-slate-50">
+                  View Triage JSON
+                </summary>
+                <pre className="font-mono-num max-h-48 overflow-auto border-t border-[#E2E8F0] p-2.5 text-[10px] leading-relaxed text-slate-700">
+                  {JSON.stringify(triageObj, null, 2)}
+                </pre>
+              </details>
+            </>
+          )}
+        </div>
+      )}
 
       {/* 4-Phase Diagnostic Funnel */}
       <div>
@@ -2361,6 +2576,7 @@ function CostTab({
 /* ---------------- Tab 4: CRM Notes & Follow-Up ---------------- */
 function CrmTab({
   merged,
+  phoneSkipped,
   score,
   stage,
   setStage,
@@ -2391,7 +2607,9 @@ function CrmTab({
     ? ` Your main friction is ${merged.bottleneckPhase}.`
     : '';
   const openerText = `Hi ${candName}, I reviewed your Crafture Career GPS report for ${roleName} (Score: ${score}/100).${phaseNote} Are you free for a quick 10-min walkthrough to unlock your tailored ATS resume?`;
-  const waUrl = normalizeWhatsAppUrl(merged.phone || merged.whatsapp, openerText);
+  const waUrl = phoneSkipped
+    ? null
+    : normalizeWhatsAppUrl(merged.phone || merged.whatsapp, openerText);
 
   return (
     <div className="space-y-4">

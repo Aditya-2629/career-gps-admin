@@ -147,13 +147,22 @@ export default function CandidatesCRMPage() {
     try {
       const res = await api.getLeads({ limit: 100 });
       const rows = (res?.leads || res?.data || (Array.isArray(res) ? res : [])).map(
-        (l) => ({
-          ...l,
-          name: s76(l.candidateName) || s76(l.name) || s76(l.fullName),
-          overallScore: l.overallScore ?? l.atsScore ?? l.resumeScore ?? 0,
-          isUnlocked: l.reportUnlocked === true || l.isUnlocked === true || l.unlocked === true,
-          callBooked: l.callBooked === true || l.leadStage === 'scheduled',
-        })
+        (l) => {
+          const phoneSkipped =
+            l.phoneSkipped === true ||
+            String(l.phoneStatus || '').toLowerCase().trim() === 'skipped';
+          return {
+            ...l,
+            phoneSkipped,
+            phone: phoneSkipped ? '' : l.phone,
+            whatsapp: phoneSkipped ? '' : l.whatsapp,
+            name: s76(l.candidateName) || s76(l.name) || s76(l.fullName),
+            overallScore:
+              l.overallScore ?? l.healthScore ?? l.atsScore ?? l.resumeScore ?? 0,
+            isUnlocked: l.reportUnlocked === true || l.isUnlocked === true || l.unlocked === true,
+            callBooked: l.callBooked === true || l.leadStage === 'scheduled',
+          };
+        }
       );
       setLeads(rows);
     } catch (err) {
@@ -535,10 +544,13 @@ export default function CandidatesCRMPage() {
       },
       {
         id: 'phone',
-        accessorFn: (r) => r.phone || r.whatsapp || '',
+        accessorFn: (r) => (r.phoneSkipped ? '' : r.phone || r.whatsapp || ''),
         header: 'Phone / WhatsApp',
         cell: ({ row }) => {
           const r = row.original;
+          if (r.phoneSkipped) {
+            return <span className="italic text-slate-400">Skipped</span>;
+          }
           const phone = r.phone || r.whatsapp;
           const id = r._id || r.id;
           const wa = normalizeWhatsAppUrl(phone);
