@@ -308,11 +308,25 @@ export default function CandidateDossierDrawer({ lead, onClose, onUpdated }) {
   ) || 0;
   const displayedTotal = isOrOnly ? orCost : totalUsd;
   const costStages = Array.isArray(costBreakdown)
-    ? costBreakdown.map((s, i) => ({
-        key: s63(s?.stage) || s63(s?.name) || `stage_${i + 1}`,
-        label: s63(s?.stage) || s63(s?.name) || `Stage ${i + 1}`,
-        ...asStageCost(s),
-      }))
+    ? (() => {
+        const seenIds = new Set();
+        const deduped = [];
+        costBreakdown.forEach((s, i) => {
+          const entryId = s?.requestId || s?.callId || s?._id || s?.id;
+          if (entryId) {
+            const idStr = String(entryId);
+            if (seenIds.has(idStr)) return;
+            seenIds.add(idStr);
+          }
+          const stageName = s63(s?.stage) || s63(s?.name) || `Stage ${i + 1}`;
+          deduped.push({
+            key: entryId ? `${stageName}:${entryId}` : `${stageName}_${i + 1}`,
+            label: stageName,
+            ...asStageCost(s),
+          });
+        });
+        return deduped;
+      })()
     : COST_STAGES.map((def) => ({
         key: def.key,
         label: def.label,
@@ -803,8 +817,8 @@ function ProfileTab({
             {merged.bottleneckPhase || '—'}
           </div>
         </div>
-        <div className="rounded-lg border border-[#E2E8F0] p-3.5">
-          <div className="text-[11px] text-slate-500">ATS Keyword Match</div>
+        <div className="rounded-lg border border-[#E2E8F0] p-3.5" title="Overall ATS Score (distinct from candidate JD Keyword Match)">
+          <div className="text-[11px] text-slate-500">Overall ATS Score</div>
           <div className="font-mono-num mt-1 text-xl font-semibold text-[#0F172A]">
             {merged.atsMatchPct != null ? `${merged.atsMatchPct}%` : '—'}
           </div>
@@ -1165,8 +1179,8 @@ function ReportTab({
           <div className="text-[11px] text-slate-500">Overall Score</div>
           <div className="font-mono-num mt-1 text-xl font-semibold text-[#0F172A]">{score}/100</div>
         </div>
-        <div className="rounded-lg border border-[#E2E8F0] p-3.5">
-          <div className="text-[11px] text-slate-500">ATS Keyword Match</div>
+        <div className="rounded-lg border border-[#E2E8F0] p-3.5" title="Overall ATS Score (distinct from candidate JD Keyword Match)">
+          <div className="text-[11px] text-slate-500">Overall ATS Score</div>
           <div className="font-mono-num mt-1 text-xl font-semibold text-[#0F172A]">
             {merged.atsMatchPct != null ? `${merged.atsMatchPct}%` : '—'}
           </div>
@@ -1377,16 +1391,23 @@ function ReportTab({
           LinkedIn Studio
         </h3>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <div className="rounded-lg border border-[#E2E8F0] p-3.5">
-            <div className="text-[11px] text-slate-500">LinkedIn Score</div>
-            <div className="font-mono-num mt-1 text-lg font-semibold text-[#0F172A]">
-              {linkedinScoreVal != null ? `${linkedinScoreVal}/100` : '—'}
-            </div>
-          </div>
-          <div className="rounded-lg border border-[#E2E8F0] p-3.5">
-            <div className="text-[11px] text-slate-500">Activity Recency</div>
-            <div className="mt-1 text-xs font-semibold leading-snug text-[#0F172A]">
-              {recencyLabel}
+          <div className="rounded-lg border border-[#E2E8F0] p-3.5 sm:col-span-2">
+            <div className="flex flex-col gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[11px] font-medium text-slate-500">Profile Score:</span>
+                {linkedinScoreVal != null ? (
+                  <Badge tone="emerald">
+                    <span className="font-mono-num font-semibold">{linkedinScoreVal}/100</span>
+                  </Badge>
+                ) : (
+                  <Badge tone="neutral">—</Badge>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge tone="amber" className="whitespace-normal text-left leading-snug">
+                  {recencyLabel}
+                </Badge>
+              </div>
             </div>
           </div>
           <div className="rounded-lg border border-[#E2E8F0] p-3.5">
@@ -1481,9 +1502,9 @@ function formatActivityRecencyLabel(activitySignals) {
   const norm = raw.toLowerCase().replace(/[\s_-]+/g, '');
   if (!raw || norm === 'notassessed' || norm === 'unknown' || norm === 'none') {
     if (activitySignals?.isGhostProfile) {
-      return 'Activity Recency: Ghost / Dormant (not counted in profile score)';
+      return 'Activity Recency: Ghost / Dormant (not counted in score)';
     }
-    return 'Activity Recency: Not Assessed (not counted in profile score)';
+    return 'Activity Recency: Not Assessed (not counted in score)';
   }
   return `Activity Recency: ${raw}`;
 }
@@ -2042,6 +2063,13 @@ function CostTab({
   const synthesisPrimaryFailReason = pickField('synthesisPrimaryFailReason');
   const budgetLedger = pickField('budgetLedger');
   const latencyMs = pickField('latencyMs');
+  const geminiCalls = pickField('geminiCalls');
+
+  const reconcileDiff = displayedTotal - shownSum;
+  const hasReconcileDiff =
+    hasBreakdown && displayedTotal > 0 && Math.abs(reconcileDiff) > 0.000001;
+  const reconcileLabel =
+    reconcileDiff > 0 ? 'Unattributed / Overhead' : 'Cached / Deduplicated';
 
   const hasAnyTelemetry =
     shipGateAudit !== null ||
@@ -2050,7 +2078,8 @@ function CostTab({
     synthesisFallbackReason !== null ||
     synthesisPrimaryFailReason !== null ||
     budgetLedger !== null ||
-    latencyMs !== null;
+    latencyMs !== null ||
+    geminiCalls !== null;
 
   return (
     <div className="space-y-4">
@@ -2103,7 +2132,7 @@ function CostTab({
           No cost breakdown returned for this run.
         </div>
       ) : (
-        <div className="overflow-x-auto rounded-lg border border-[#E2E8F0]">
+        <div className="max-w-full overflow-x-auto rounded-lg border border-[#E2E8F0]">
           <table className="w-full text-left text-xs">
             <thead className="border-b border-[#E2E8F0] bg-[#F8FAFC] text-[11px] font-semibold uppercase tracking-wider text-slate-500">
               <tr>
@@ -2144,7 +2173,7 @@ function CostTab({
                 );
               })}
               <tr className="bg-[#F8FAFC] font-semibold text-[#0F172A]">
-                <td className="px-3.5 py-2.5">Stages sum ({isOrOnly ? 'OR' : 'All'})</td>
+                <td className="px-3.5 py-2.5">Stage sum ({isOrOnly ? 'OR' : 'All'})</td>
                 <td className="font-mono-num px-3.5 py-2.5 text-right">
                   {totalTokens != null ? formatNumber(totalTokens) : '—'}
                 </td>
@@ -2155,8 +2184,22 @@ function CostTab({
                   {formatCostInr(shownSum)}
                 </td>
               </tr>
+              {hasReconcileDiff && (
+                <tr className="bg-amber-50/50 text-amber-900">
+                  <td className="px-3.5 py-2 font-medium">{reconcileLabel}</td>
+                  <td className="px-3.5 py-2 text-right">—</td>
+                  <td className="font-mono-num px-3.5 py-2 text-right font-medium">
+                    {reconcileDiff > 0 ? '+' : '−'}
+                    {formatCostUsd(Math.abs(reconcileDiff))}
+                  </td>
+                  <td className="font-mono-num px-3.5 py-2 text-right font-medium">
+                    {reconcileDiff > 0 ? '+' : '−'}
+                    {formatCostInr(Math.abs(reconcileDiff))}
+                  </td>
+                </tr>
+              )}
               <tr className="font-semibold text-[#0F172A]">
-                <td className="px-3.5 py-2.5">Run total (as returned)</td>
+                <td className="px-3.5 py-2.5">Billed run total (as returned)</td>
                 <td className="px-3.5 py-2.5 text-right">—</td>
                 <td className="font-mono-num px-3.5 py-2.5 text-right">
                   {formatCostUsd(displayedTotal)}
@@ -2169,9 +2212,9 @@ function CostTab({
           </table>
         </div>
       )}
-      {hasBreakdown && totalUsd > 0 && Math.abs(shownSum - displayedTotal) > 0.000001 && (
+      {hasReconcileDiff && (
         <p className="text-[11px] text-slate-500">
-          Stages sum and run total differ — both shown as returned by the API.
+          Reconciled as <strong>{reconcileLabel}</strong> (billed total minus stage sum).
         </p>
       )}
 
@@ -2215,8 +2258,14 @@ function CostTab({
             { key: 'adminTriage', label: 'Admin Triage', value: adminTriage },
             { key: 'weaveWiring', label: 'Weave Wiring', value: weaveWiring },
             { key: 'budgetLedger', label: 'Budget Ledger', value: budgetLedger },
+            { key: 'geminiCalls', label: 'Gemini Calls', value: geminiCalls },
           ].map(({ key, label, value }) => {
-            const status = summarizeAuditStatus(value);
+            const status =
+              key === 'geminiCalls' && Array.isArray(value)
+                ? `${value.length} calls`
+                : key === 'geminiCalls' && typeof value === 'number'
+                  ? `${value} calls`
+                  : summarizeAuditStatus(value);
             return (
               <div
                 key={key}

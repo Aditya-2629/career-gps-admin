@@ -266,7 +266,7 @@ export default function KeyPoolMatrix({ pools = null, loading = false, onRefresh
           description="Add keys above or configure OPENROUTER_API_KEYS, GROQ_API_KEYS, GEMINI_API_KEYS, and APIFY_API_TOKENS in .env."
         />
       ) : (
-        <div className="overflow-x-auto">
+        <div className="max-w-full overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead className="border-b border-[#E2E8F0] bg-[#F8FAFC] text-[11px] font-semibold uppercase tracking-wider text-slate-500">
               <tr>

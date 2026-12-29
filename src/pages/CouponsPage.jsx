@@ -180,7 +180,7 @@ export default function CouponsPage() {
           <EmptyState icon={Ticket} title="No coupons found"
             description="Generate a batch above, or clear the filter/search." />
         ) : (
-          <div className="overflow-x-auto">
+          <div className="max-w-full overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead>
                 <tr className="border-b opacity-70">

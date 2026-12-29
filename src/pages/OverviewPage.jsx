@@ -272,16 +272,18 @@ export default function OverviewPage() {
     stats?.withReport ?? stats?.totalReports ?? todayRow.completedReports ?? 0;
   const callsBooked = leadStats?.stages?.scheduled ?? 0;
   const totalLeads = leadStats?.totalLeads ?? stats?.totalUsers ?? 0;
-  const dropOffRate =
-    visitsToday > 0
-      ? Math.max(
-          0,
-          ((visitsToday - (todayRow.completedReports ?? 0)) / visitsToday) *
-            100
-        )
-      : totalLeads > 0
-        ? Math.max(0, ((totalLeads - completedCount) / totalLeads) * 100)
-        : 0;
+  const todayCompleted = chartNumber(todayRow.completedReports ?? 0);
+  const useLifetimeRatio =
+    totalLeads > 0 &&
+    (visitsToday === 0 || (todayCompleted === 0 && completedCount > 0));
+  const dropOffRate = useLifetimeRatio
+    ? Math.max(0, Math.min(100, ((totalLeads - completedCount) / totalLeads) * 100))
+    : visitsToday > 0
+      ? Math.max(0, Math.min(100, ((visitsToday - todayCompleted) / visitsToday) * 100))
+      : 0;
+  const dropOffSubtext = useLifetimeRatio
+    ? `${formatNumber(completedCount)}/${formatNumber(totalLeads)} completed`
+    : 'Left before report';
 
   const costMode = useCostMode();
   // Subscribe to the live FX rate so ₹ figures re-render when the rate
@@ -353,7 +355,9 @@ export default function OverviewPage() {
     converted: leadStats?.stages?.converted ?? 0,
   };
 
-  // Funnel mapping (prefer PostHog verified funnel when configured)
+  // Funnel mapping (prefer PostHog verified funnel when configured;
+  // fall back to real DB completed/total counts when stepFunnel is empty
+  // so we never show "No funnel traffic" alongside "69/78 completed").
   const stepFunnel = overview?.stepFunnel || {};
   const mappedFunnel =
     posthogConfigured && posthog?.funnel
@@ -364,7 +368,7 @@ export default function OverviewPage() {
               stepFunnel.landing ??
               stepFunnel['0'] ??
               stepFunnel['1'] ??
-              visitsToday,
+              Math.max(visitsToday, totalLeads),
             step1: stepFunnel.step1 ?? stepFunnel.resume ?? stepFunnel['2'] ?? 0,
             step2: stepFunnel.step2 ?? stepFunnel.linkedin ?? stepFunnel['4'] ?? 0,
             step3: stepFunnel.step3 ?? stepFunnel.context ?? stepFunnel['6'] ?? 0,
@@ -375,7 +379,17 @@ export default function OverviewPage() {
             // below already uses stages.unlocked; the funnel must match it.
             unlocked: leadStats?.stages?.unlocked ?? 0,
           }
-        : null;
+        : totalLeads > 0 || completedCount > 0
+          ? {
+              landing: Math.max(visitsToday, totalLeads),
+              step1: totalLeads,
+              step2: totalLeads,
+              step3: totalLeads,
+              report: completedCount,
+              callBooked: callsBooked,
+              unlocked: leadStats?.stages?.unlocked ?? 0,
+            }
+          : null;
 
   const rawModelSource =
     llmQuotas?.byModel ||
@@ -544,12 +558,12 @@ export default function OverviewPage() {
         <KpiItem
           loading={loading}
           label="Drop-off Rate"
-          tooltip="Visitors today who left before completing a report."
+          tooltip="Share of started users/visitors who have not completed a report."
           numericValue={dropOffRate}
           suffix="%"
           decimals={1}
           value={formatPct(dropOffRate)}
-          subtext="Left before report"
+          subtext={dropOffSubtext}
           icon={TrendingDown}
           toneClass="text-[#F43F5E]"
         />

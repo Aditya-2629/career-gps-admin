@@ -146,7 +146,7 @@ export default function AttributionChart({ data = [], loading = false }) {
             </ResponsiveContainer>
           </div>
 
-          <div className="overflow-x-auto rounded-lg border border-[#E2E8F0]">
+          <div className="max-w-full overflow-x-auto rounded-lg border border-[#E2E8F0]">
             <table className="w-full text-left text-xs">
               <thead className="border-b border-[#E2E8F0] bg-[#F8FAFC] text-[10px] font-semibold uppercase tracking-wider text-slate-500">
                 <tr>

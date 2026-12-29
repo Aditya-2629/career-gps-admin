@@ -159,7 +159,7 @@ export default function ModelSwitcherCard({
         </div>
       ) : (
         <>
-          <div className="overflow-x-auto">
+          <div className="max-w-full overflow-x-auto">
             <table className="w-full text-left text-xs">
             <thead className="border-b border-[#E2E8F0] bg-[#F8FAFC] text-[11px] font-semibold uppercase tracking-wider text-slate-500">
               <tr>

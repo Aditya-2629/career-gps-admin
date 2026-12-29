@@ -278,14 +278,17 @@ export default function V2DossierSection({ v2, attempts, fallbackSource }) {
           <Linkedin className="h-3.5 w-3.5" />
           LinkedIn (one score)
         </h3>
-        <div className="mt-2.5 flex flex-wrap items-center gap-2">
-          {linkedin.assessed ? (
-            <span className="font-mono-num text-xl font-semibold text-[#0F172A]">
-              {linkedin.scoreDisplay}
-            </span>
-          ) : (
-            <Badge tone="amber">{linkedin.scoreDisplay}</Badge>
-          )}
+        <div className="mt-2.5 flex flex-col gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[11px] font-medium text-slate-500">Profile Score:</span>
+            {linkedin.assessed ? (
+              <span className="font-mono-num text-lg font-semibold text-[#0F172A]">
+                {linkedin.scoreDisplay}
+              </span>
+            ) : (
+              <Badge tone="amber">{linkedin.scoreDisplay}</Badge>
+            )}
+          </div>
           {linkedin.dataAvailable === false && (
             <span className="text-[11px] text-slate-500">
               Profile could not be accessed — no score was invented.
@@ -477,7 +480,7 @@ export function AttemptsSection({ attempts, fallbackSource }) {
         )}
       </h3>
       {rows.length > 0 ? (
-        <div className="mt-2.5 overflow-x-auto">
+        <div className="mt-2.5 max-w-full overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
               <tr className="border-b border-[#E2E8F0]">
