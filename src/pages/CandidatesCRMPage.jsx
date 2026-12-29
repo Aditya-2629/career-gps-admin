@@ -47,7 +47,7 @@ import {
   EmptyState,
   ErrorBanner,
 } from '../components/ui/Primitives';
-import CandidateDossierDrawer from '../components/crm/CandidateDossierDrawer';
+import CandidateDossierDrawer, { isPhoneSkipped } from '../components/crm/CandidateDossierDrawer';
 import KanbanBoard from '../components/crm/KanbanBoard';
 import { useCostMode, CostModeToggle, COST_MODES } from '../lib/costMode';
 import { useFxRate } from '../lib/fxRate';
@@ -148,9 +148,7 @@ export default function CandidatesCRMPage() {
       const res = await api.getLeads({ limit: 100 });
       const rows = (res?.leads || res?.data || (Array.isArray(res) ? res : [])).map(
         (l) => {
-          const phoneSkipped =
-            l.phoneSkipped === true ||
-            String(l.phoneStatus || '').toLowerCase().trim() === 'skipped';
+          const phoneSkipped = isPhoneSkipped(l);
           return {
             ...l,
             phoneSkipped,
@@ -422,7 +420,7 @@ export default function CandidatesCRMPage() {
     const rows = chosen.map((r) => [
       r.name || r.candidateName || '',
       r.email || '',
-      r.phone || '',
+      r.phoneSkipped ? 'Skipped by candidate' : (r.phone || ''),
       r.targetRole || '',
       r.overallScore ?? '',
       r.leadStage || r.pipelineStage || 'new',
@@ -544,12 +542,12 @@ export default function CandidatesCRMPage() {
       },
       {
         id: 'phone',
-        accessorFn: (r) => (r.phoneSkipped ? '' : r.phone || r.whatsapp || ''),
+        accessorFn: (r) => (isPhoneSkipped(r) ? '' : r.phone || r.whatsapp || ''),
         header: 'Phone / WhatsApp',
         cell: ({ row }) => {
           const r = row.original;
-          if (r.phoneSkipped) {
-            return <span className="italic text-slate-400">Skipped</span>;
+          if (isPhoneSkipped(r)) {
+            return <span className="italic text-slate-400">Skipped by candidate</span>;
           }
           const phone = r.phone || r.whatsapp;
           const id = r._id || r.id;

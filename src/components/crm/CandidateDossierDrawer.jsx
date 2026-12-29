@@ -114,12 +114,24 @@ function resolveCanonicalScore(lead, dossier, merged) {
   return null;
 }
 
-function isPhoneSkipped(lead, dossier, qa) {
+export function isPhoneSkipped(lead, dossier, qa) {
   return Boolean(
     lead?.phoneSkipped === true ||
+      lead?.answers?.phoneSkipped === true ||
+      lead?.user_answers?.phoneSkipped === true ||
+      lead?.canonicalIdentity?.phoneSkipped === true ||
+      lead?.aiReport?.user_answers?.phoneSkipped === true ||
+      lead?.aiReport?.canonicalIdentity?.phoneSkipped === true ||
       dossier?.phoneSkipped === true ||
       dossier?.lead?.phoneSkipped === true ||
+      dossier?.lead?.canonicalIdentity?.phoneSkipped === true ||
+      dossier?.questionnaireInputs?.phoneSkipped === true ||
+      dossier?.questionnaireAnswers?.phoneSkipped === true ||
+      dossier?.questionnaireAnswers?.rawAnswers?.phoneSkipped === true ||
+      dossier?.questionnaireAnswers?.setupAndProfile?.phoneSkipped === true ||
       qa?.phoneSkipped === true ||
+      qa?.rawAnswers?.phoneSkipped === true ||
+      qa?.setupAndProfile?.phoneSkipped === true ||
       String(
         lead?.phoneStatus ||
           dossier?.phoneStatus ||
@@ -311,10 +323,11 @@ export default function CandidateDossierDrawer({ lead, onClose, onUpdated }) {
         s63(l.followUpDate) ? s63(l.followUpDate).slice(0, 10) : ''
       );
       setCallNotes(s63(l.leadNotes) || s63(l.callNotes));
+      const skipPh = isPhoneSkipped(l, data, data?.questionnaireAnswers);
       setContactForm({
         name: s63(l.candidateName) || s63(l.name),
         email: s63(l.email),
-        phone: s63(l.phone) || s63(l.whatsapp),
+        phone: skipPh ? '' : (s63(l.phone) || s63(l.whatsapp)),
         targetRole: s63(l.targetRole),
       });
     } catch (err) {
@@ -626,7 +639,7 @@ export default function CandidateDossierDrawer({ lead, onClose, onUpdated }) {
                   <span>{merged.email || 'No email'}</span>
                   <span className="font-mono-num">
                     {phoneSkipped
-                      ? 'Phone: Skipped'
+                      ? 'Phone: Skipped by candidate'
                       : merged.phone || merged.whatsapp || 'No phone'}
                   </span>
                   {headerCurrentRole && (
@@ -736,6 +749,8 @@ export default function CandidateDossierDrawer({ lead, onClose, onUpdated }) {
                 {activeTab === 'report' && (
                   <ReportTab
                     merged={merged}
+                    dossier={dossier}
+                    phoneSkipped={phoneSkipped}
                     score={score}
                     isUnlocked={isUnlocked}
                     unlocking={unlocking}
@@ -1044,7 +1059,7 @@ function ProfileTab({
               [
                 'Phone',
                 phoneSkipped ? (
-                  <span className="italic text-slate-400">Skipped</span>
+                  <span className="italic text-slate-400">Skipped by candidate</span>
                 ) : (
                   renderVal(phone)
                 ),
@@ -1321,6 +1336,8 @@ function ProfileTab({
 /* ---------------- Tab 2: Report & Resume ---------------- */
 function ReportTab({
   merged,
+  dossier,
+  phoneSkipped,
   score,
   isUnlocked,
   unlocking,
@@ -1398,6 +1415,30 @@ function ReportTab({
           <FileDown className="h-3.5 w-3.5 text-[#15803D]" />
           Inputs PDF
         </Button>
+        {(() => {
+          const rawPdfUrl =
+            dossier?.updatedResumePdfUrl ||
+            dossier?.pdfUrl ||
+            merged?.updatedResumePdfUrl ||
+            merged?.pdfUrl ||
+            dossier?.report?.pdfUrl ||
+            dossier?.updatedResume?.pdfUrl ||
+            '';
+          const pdfHref = rawPdfUrl ? safeHref(String(rawPdfUrl).trim()) : '';
+          if (!pdfHref || pdfHref === '#') return null;
+          return (
+            <a
+              href={pdfHref}
+              target="_blank"
+              rel="noreferrer"
+              download
+              className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-[#E2E8F0] bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            >
+              <FileDown className="h-3.5 w-3.5 text-[#15803D]" />
+              Updated ATS PDF
+            </a>
+          );
+        })()}
         <button type="button" onClick={onOpenPreview}
           className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-[#E2E8F0] bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50">
           <ExternalLink className="h-3.5 w-3.5 text-[#15803D]" />
@@ -1702,6 +1743,7 @@ function ReportTab({
 
       <UpdatedResumeSection
         merged={merged}
+        phoneSkipped={phoneSkipped}
         updatedJson={updatedJson}
         originalJson={originalJson}
         downloading={downloading}
@@ -1916,7 +1958,7 @@ function LinkedinAboutAuditContent({ raw }) {
 }
 
 /* Updated resume preview (same data as before, now inside Report & Resume) */
-function UpdatedResumeSection({ merged, updatedJson, originalJson, downloading, onDocxDownload }) {
+function UpdatedResumeSection({ merged, phoneSkipped, updatedJson, originalJson, downloading, onDocxDownload }) {
   const upd = updatedJson && typeof updatedJson === 'object' ? updatedJson : {};
   const cand = upd.candidate || upd.header || upd.contact || {};
   const summary = renderText(upd.summary || upd.professionalSummary || upd.executiveSummary, '');
@@ -2014,7 +2056,11 @@ function UpdatedResumeSection({ merged, updatedJson, originalJson, downloading, 
                   </span>
                 )}
                 {(cand.email || merged.email) && <span>{cand.email || merged.email}</span>}
-                {(cand.phone || merged.phone) && <span>{cand.phone || merged.phone}</span>}
+                {phoneSkipped ? (
+                  <span className="italic text-slate-400">Skipped by candidate</span>
+                ) : (
+                  (cand.phone || merged.phone) && <span>{cand.phone || merged.phone}</span>
+                )}
                 {(cand.location || merged.location) && <span>{cand.location || merged.location}</span>}
               </div>
             </div>
