@@ -27,6 +27,13 @@ const STAGE_CONFIG = [
   { key: 'unlocked', label: 'Full Unlocked', shortName: 'Unlocked', icon: Unlock, gradient: ['#059669', '#047857'] },
 ];
 
+const DB_STAGE_CONFIG = [
+  { key: 'started', label: 'Started / Leads', shortName: 'Leads', icon: Users, gradient: ['#15803D', '#166534'] },
+  { key: 'report', label: 'Report Completed', shortName: 'Completed', icon: FileCheck, gradient: ['#0284C7', '#0369A1'] },
+  { key: 'callBooked', label: 'Call Booked', shortName: 'Booked', icon: PhoneCall, gradient: ['#F59E0B', '#D97706'] },
+  { key: 'unlocked', label: 'Unlocked', shortName: 'Unlocked', icon: Unlock, gradient: ['#059669', '#047857'] },
+];
+
 /**
  * Generates an SVG path for a smooth, rounded trapezoid slice.
  */
@@ -76,7 +83,7 @@ function computeFunnelWidths(counts, maxW = 480, minW = 120) {
 
 export default function TrafficFunnelDiagram({
   funnelData,
-  fallbackCounts = null,
+  mode = 'posthog',
   liveByStep = {},
   badge = null,
   loading = false,
@@ -92,8 +99,10 @@ export default function TrafficFunnelDiagram({
     );
   }
 
+  const activeConfig = mode === 'db' ? DB_STAGE_CONFIG : STAGE_CONFIG;
+
   const mapSourceToStages = (source) =>
-    STAGE_CONFIG.map((stage) => {
+    activeConfig.map((stage) => {
       let count = 0;
       if (Array.isArray(source)) {
         const found = source.find(
@@ -107,10 +116,12 @@ export default function TrafficFunnelDiagram({
         count = chartNumber(
           source[stage.key] ??
             source[stage.label] ??
+            (stage.key === 'started' ? source.leads ?? source.totalLeads : undefined) ??
+            (stage.key === 'landing' ? source.visitors : undefined) ??
             (stage.key === 'step1' ? source.resumeUpload : undefined) ??
             (stage.key === 'step2' ? source.linkedinRole : undefined) ??
             (stage.key === 'step3' ? source.context : undefined) ??
-            (stage.key === 'report' ? source.reportGenerated : undefined) ??
+            (stage.key === 'report' ? source.reportGenerated ?? source.completed : undefined) ??
             (stage.key === 'unlocked' ? source.fullUnlocked : undefined) ??
             0
         );
@@ -127,17 +138,8 @@ export default function TrafficFunnelDiagram({
       };
     });
 
-  let stages = mapSourceToStages(funnelData);
-  let maxCount = Math.max(...stages.map((s) => s.count), 0);
-
-  if (maxCount === 0 && fallbackCounts) {
-    const fallbackStages = mapSourceToStages(fallbackCounts);
-    const fbMax = Math.max(...fallbackStages.map((s) => s.count), 0);
-    if (fbMax > 0) {
-      stages = fallbackStages;
-      maxCount = fbMax;
-    }
-  }
+  const stages = mapSourceToStages(funnelData);
+  const maxCount = Math.max(...stages.map((s) => s.count), 0);
 
   if (maxCount === 0) {
     return (
@@ -381,7 +383,11 @@ export default function TrafficFunnelDiagram({
       </div>
 
       {/* Horizontal Stage Progression Strip */}
-      <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7 pt-3 border-t border-[#E2E8F0]">
+      <div
+        className={`mt-4 grid grid-cols-2 gap-2 border-t border-[#E2E8F0] pt-3 ${
+          stages.length <= 4 ? 'sm:grid-cols-4' : 'sm:grid-cols-4 lg:grid-cols-7'
+        }`}
+      >
         {stages.map((stage, idx) => {
           const prevCount = idx === 0 ? stage.count : stages[idx - 1].count;
           const stepConv = idx > 0 && prevCount > 0 ? (stage.count / prevCount) * 100 : null;

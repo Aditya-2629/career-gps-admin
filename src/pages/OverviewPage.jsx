@@ -355,59 +355,64 @@ export default function OverviewPage() {
     converted: leadStats?.stages?.converted ?? 0,
   };
 
-  // Funnel mapping (prefer PostHog verified funnel when it has real counts;
-  // fall back to real DB completed/total counts when empty or all zero
-  // so we never show "No funnel traffic" alongside "69/78 completed").
-  const hasPositiveCounts = (f) => {
-    if (!f) return false;
-    if (Array.isArray(f)) {
-      return f.some((it) => chartNumber(it?.count ?? it?.value ?? 0) > 0);
+  // Strict single-source funnel (NEVER mix PostHog step events with DB totals):
+  // - If PostHog returns a complete, monotonic funnel, render ALL PostHog stages.
+  // - Otherwise render a clean 4-stage DB-only sequential funnel labeled "Database Totals".
+  const stepFunnel = overview?.stepFunnel || {};
+
+  const isCompleteMonotonic = (arr) => {
+    if (!Array.isArray(arr) || arr.length < 4) return false;
+    if (!(chartNumber(arr[0]) > 0)) return false;
+    for (let i = 1; i < arr.length; i++) {
+      const prev = chartNumber(arr[i - 1]);
+      const curr = chartNumber(arr[i]);
+      if (curr > prev) return false;
     }
-    if (typeof f === 'object') {
-      return Object.values(f).some((v) => chartNumber(v) > 0);
-    }
-    return false;
+    return true;
   };
 
-  const stepFunnel = overview?.stepFunnel || {};
-  const dbFallbackFunnel =
+  const extractPosthogStages = (pf) => {
+    if (!pf || typeof pf !== 'object') return null;
+    if (Array.isArray(pf)) {
+      const vals = pf.map((item) => chartNumber(item?.count ?? item?.value ?? 0));
+      return isCompleteMonotonic(vals) ? pf : null;
+    }
+    const orderedKeys = ['landing', 'step1', 'step2', 'step3', 'report', 'callBooked', 'unlocked'];
+    const hasAllCore =
+      (pf.landing !== undefined || pf.visitors !== undefined) &&
+      (pf.report !== undefined || pf.reportGenerated !== undefined);
+    if (!hasAllCore) return null;
+    const vals = orderedKeys.map((k) =>
+      chartNumber(
+        pf[k] ??
+          (k === 'landing' ? pf.visitors : undefined) ??
+          (k === 'step1' ? pf.resumeUpload : undefined) ??
+          (k === 'step2' ? pf.linkedinRole : undefined) ??
+          (k === 'step3' ? pf.context : undefined) ??
+          (k === 'report' ? pf.reportGenerated : undefined) ??
+          (k === 'unlocked' ? pf.fullUnlocked : undefined) ??
+          0
+      )
+    );
+    return isCompleteMonotonic(vals) ? pf : null;
+  };
+
+  const verifiedPosthogFunnel = posthogConfigured
+    ? extractPosthogStages(posthog?.funnel)
+    : null;
+
+  const dbOnlyFunnel =
     totalLeads > 0 || completedCount > 0
       ? {
-          landing: Math.max(visitsToday, totalLeads),
-          step1: totalLeads,
-          step2: totalLeads,
-          step3: totalLeads,
+          started: totalLeads,
           report: completedCount,
           callBooked: callsBooked,
           unlocked: leadStats?.stages?.unlocked ?? 0,
         }
       : null;
 
-  const stepMappedFunnel = Object.keys(stepFunnel).length
-    ? {
-        landing:
-          stepFunnel.landing ??
-          stepFunnel['0'] ??
-          stepFunnel['1'] ??
-          Math.max(visitsToday, totalLeads),
-        step1: stepFunnel.step1 ?? stepFunnel.resume ?? stepFunnel['2'] ?? 0,
-        step2: stepFunnel.step2 ?? stepFunnel.linkedin ?? stepFunnel['4'] ?? 0,
-        step3: stepFunnel.step3 ?? stepFunnel.context ?? stepFunnel['6'] ?? 0,
-        report: stepFunnel.report ?? stepFunnel['14'] ?? completedCount,
-        callBooked: callsBooked,
-        // Final funnel stage is "Full Unlocked" — it must count unlocked
-        // leads (stages.unlocked), not converted ones. The Pipeline strip
-        // below already uses stages.unlocked; the funnel must match it.
-        unlocked: leadStats?.stages?.unlocked ?? 0,
-      }
-    : null;
-
-  const mappedFunnel =
-    posthogConfigured && hasPositiveCounts(posthog?.funnel)
-      ? posthog.funnel
-      : hasPositiveCounts(stepMappedFunnel)
-        ? stepMappedFunnel
-        : dbFallbackFunnel;
+  const funnelMode = verifiedPosthogFunnel ? 'posthog' : 'db';
+  const mappedFunnel = verifiedPosthogFunnel || dbOnlyFunnel;
 
   const rawModelSource =
     llmQuotas?.byModel ||
@@ -715,13 +720,15 @@ export default function OverviewPage() {
         <div className="min-w-0 xl:col-span-5">
           <TrafficFunnelDiagram
             loading={loading}
+            mode={funnelMode}
             funnelData={mappedFunnel}
-            fallbackCounts={dbFallbackFunnel}
-            liveByStep={stepFunnel}
+            liveByStep={funnelMode === 'posthog' ? stepFunnel : {}}
             badge={
-              posthogConfigured && hasPositiveCounts(posthog?.funnel) ? (
+              funnelMode === 'posthog' ? (
                 <Badge tone="emerald">PostHog Verified</Badge>
-              ) : null
+              ) : (
+                <Badge tone="neutral">Database Totals</Badge>
+              )
             }
           />
         </div>
