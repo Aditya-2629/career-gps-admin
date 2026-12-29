@@ -1174,8 +1174,11 @@ function ReportTab({
         <div className="rounded-lg border border-[#E2E8F0] p-3.5">
           <div className="text-[11px] text-slate-500">LinkedIn Score</div>
           <div className="font-mono-num mt-1 text-xl font-semibold text-[#0F172A]">
-            {linkedin.score ?? merged.linkedinScore ?? '—'}
-            {linkedin.score != null || merged.linkedinScore != null ? '/100' : ''}
+            {(() => {
+              if (isLinkedinProfileUnavailable(linkedin)) return '—';
+              const s = linkedin.score ?? merged.linkedinScore ?? null;
+              return s != null ? `${s}/100` : '—';
+            })()}
           </div>
         </div>
         <div className="rounded-lg border border-[#E2E8F0] p-3.5">
@@ -1361,25 +1364,29 @@ function ReportTab({
       </div>
 
       {/* LinkedIn Studio */}
+      {(() => {
+        const linkedinUnavailable = isLinkedinProfileUnavailable(linkedin);
+        const linkedinScoreVal = linkedinUnavailable
+          ? null
+          : (linkedin.score ?? merged.linkedinScore ?? null);
+        const recencyLabel = formatActivityRecencyLabel(linkedin.activitySignals);
+
+        return (
       <div className="space-y-4">
         <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
           LinkedIn Studio
         </h3>
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <div className="rounded-lg border border-[#E2E8F0] p-3.5">
             <div className="text-[11px] text-slate-500">LinkedIn Score</div>
             <div className="font-mono-num mt-1 text-lg font-semibold text-[#0F172A]">
-              {linkedin.score ?? merged.linkedinScore ?? '—'}
-              {linkedin.score != null || merged.linkedinScore != null ? '/100' : ''}
+              {linkedinScoreVal != null ? `${linkedinScoreVal}/100` : '—'}
             </div>
           </div>
           <div className="rounded-lg border border-[#E2E8F0] p-3.5">
-            <div className="text-[11px] text-slate-500">Activity Tier</div>
-            <div className="mt-1 text-xs font-semibold text-[#0F172A]">
-              {renderText(
-                linkedin.activitySignals?.recencyTier,
-                linkedin.activitySignals?.isGhostProfile ? 'Ghost / Dormant' : 'Active'
-              )}
+            <div className="text-[11px] text-slate-500">Activity Recency</div>
+            <div className="mt-1 text-xs font-semibold leading-snug text-[#0F172A]">
+              {recencyLabel}
             </div>
           </div>
           <div className="rounded-lg border border-[#E2E8F0] p-3.5">
@@ -1417,12 +1424,7 @@ function ReportTab({
           <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
             About / Summary Audit
           </div>
-          <p className="mt-1.5 text-xs leading-relaxed whitespace-pre-wrap text-slate-700">
-            {renderText(
-              linkedin.aboutAudit || linkedin.summary,
-              'No LinkedIn summary audit returned.'
-            )}
-          </p>
+          <LinkedinAboutAuditContent raw={linkedin.aboutAudit || linkedin.summary} />
         </div>
 
         {discrepancies.length > 0 && (
@@ -1442,6 +1444,8 @@ function ReportTab({
           </div>
         )}
       </div>
+        );
+      })()}
 
       <UpdatedResumeSection
         merged={merged}
@@ -1450,6 +1454,210 @@ function ReportTab({
         downloading={downloading}
         onDocxDownload={onDocxDownload}
       />
+    </div>
+  );
+}
+
+/* LinkedIn Studio helpers (Phase 6B) */
+function isLinkedinProfileUnavailable(linkedin) {
+  const status = String(
+    linkedin?.status || linkedin?.accessStatus || linkedin?.scrapeStatus || ''
+  )
+    .toLowerCase()
+    .trim()
+    .replace(/[\s_]+/g, '-');
+  return [
+    'could-not-access',
+    'missing',
+    'unverified',
+    'unavailable',
+    'not-found',
+    'private',
+  ].includes(status);
+}
+
+function formatActivityRecencyLabel(activitySignals) {
+  const raw = String(activitySignals?.recencyTier ?? '').trim();
+  const norm = raw.toLowerCase().replace(/[\s_-]+/g, '');
+  if (!raw || norm === 'notassessed' || norm === 'unknown' || norm === 'none') {
+    if (activitySignals?.isGhostProfile) {
+      return 'Activity Recency: Ghost / Dormant (not counted in profile score)';
+    }
+    return 'Activity Recency: Not Assessed (not counted in profile score)';
+  }
+  return `Activity Recency: ${raw}`;
+}
+
+function parseLinkedinAboutAudit(raw) {
+  if (raw === null || raw === undefined || raw === '') {
+    return { kind: 'empty' };
+  }
+  if (typeof raw === 'object') {
+    if (Array.isArray(raw)) {
+      return raw.length > 0 ? { kind: 'array', items: raw } : { kind: 'empty' };
+    }
+    return { kind: 'object', data: raw };
+  }
+  if (typeof raw !== 'string') {
+    return { kind: 'text', text: String(raw) };
+  }
+  const trimmed = raw.trim();
+  if (!trimmed) return { kind: 'empty' };
+  if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (Array.isArray(parsed)) {
+        return parsed.length > 0 ? { kind: 'array', items: parsed } : { kind: 'empty' };
+      }
+      if (parsed && typeof parsed === 'object') {
+        return { kind: 'object', data: parsed };
+      }
+      return { kind: 'error' };
+    } catch {
+      return { kind: 'error' };
+    }
+  }
+  return { kind: 'text', text: trimmed };
+}
+
+function renderAuditValue(val) {
+  if (val === null || val === undefined) return null;
+  if (typeof val === 'string') {
+    const t = val.trim();
+    return t ? (
+      <p className="text-xs leading-relaxed whitespace-pre-wrap text-slate-700">{t}</p>
+    ) : null;
+  }
+  if (typeof val === 'number' || typeof val === 'boolean') {
+    return <p className="text-xs text-slate-700">{String(val)}</p>;
+  }
+  if (Array.isArray(val)) {
+    const items = val
+      .map((item) => {
+        if (item === null || item === undefined) return '';
+        if (typeof item === 'string') return item.trim();
+        if (typeof item === 'number' || typeof item === 'boolean') return String(item);
+        if (typeof item === 'object') {
+          return String(
+            item.text || item.title || item.description || item.recommendation || item.issue || ''
+          ).trim();
+        }
+        return '';
+      })
+      .filter(Boolean);
+    if (items.length === 0) return null;
+    return (
+      <ul className="list-disc space-y-1 pl-4 text-xs leading-relaxed text-slate-700">
+        {items.map((item, idx) => (
+          <li key={idx}>{item}</li>
+        ))}
+      </ul>
+    );
+  }
+  return null;
+}
+
+const ABOUT_AUDIT_SECTIONS = [
+  { keys: ['currentCritique', 'critique'], label: 'Current Critique' },
+  { keys: ['strengths'], label: 'Strengths' },
+  { keys: ['gaps', 'issues', 'weaknesses'], label: 'Gaps' },
+  { keys: ['recommendations', 'suggestions', 'improvements'], label: 'Recommendations' },
+  { keys: ['suggestedRewrite', 'rewrite', 'rewrittenAbout', 'recommended'], label: 'Suggested Rewrite' },
+];
+
+function LinkedinAboutAuditContent({ raw }) {
+  const parsed = parseLinkedinAboutAudit(raw);
+
+  if (parsed.kind === 'empty') {
+    return (
+      <p className="mt-1.5 text-xs text-slate-500">
+        No LinkedIn summary audit returned.
+      </p>
+    );
+  }
+
+  if (parsed.kind === 'error') {
+    return (
+      <p className="mt-1.5 text-xs font-medium text-amber-700">
+        Audit summary unavailable — please regenerate.
+      </p>
+    );
+  }
+
+  if (parsed.kind === 'text') {
+    return (
+      <p className="mt-1.5 text-xs leading-relaxed whitespace-pre-wrap text-slate-700">
+        {parsed.text}
+      </p>
+    );
+  }
+
+  if (parsed.kind === 'array') {
+    const rendered = renderAuditValue(parsed.items);
+    return rendered ? (
+      <div className="mt-1.5">{rendered}</div>
+    ) : (
+      <p className="mt-1.5 text-xs font-medium text-amber-700">
+        Audit summary unavailable — please regenerate.
+      </p>
+    );
+  }
+
+  const data = parsed.data;
+  const usedKeys = new Set();
+  const sections = [];
+
+  ABOUT_AUDIT_SECTIONS.forEach(({ keys, label }) => {
+    for (const k of keys) {
+      if (data[k] !== undefined && data[k] !== null && data[k] !== '') {
+        const node = renderAuditValue(data[k]);
+        if (node) {
+          usedKeys.add(k);
+          sections.push({ key: k, label, node });
+          break;
+        }
+      }
+    }
+  });
+
+  Object.entries(data).forEach(([k, v]) => {
+    if (usedKeys.has(k) || v === null || v === undefined || v === '') return;
+    const node = renderAuditValue(v);
+    if (node) {
+      const label = k
+        .replace(/([A-Z])/g, ' $1')
+        .replace(/[_-]+/g, ' ')
+        .replace(/^\w/, (c) => c.toUpperCase())
+        .trim();
+      sections.push({ key: k, label, node });
+    }
+  });
+
+  if (sections.length === 0) {
+    return (
+      <p className="mt-1.5 text-xs font-medium text-amber-700">
+        Audit summary unavailable — please regenerate.
+      </p>
+    );
+  }
+
+  return (
+    <div className="mt-2 space-y-3">
+      {sections.map(({ key, label, node }) => (
+        <div
+          key={key}
+          className={
+            key.toLowerCase().includes('rewrite') || key === 'recommended'
+              ? 'rounded-lg border border-emerald-200 bg-emerald-50/50 p-3'
+              : ''
+          }
+        >
+          <div className="mb-1 text-[11px] font-semibold text-slate-600">
+            {label}
+          </div>
+          {node}
+        </div>
+      ))}
     </div>
   );
 }
