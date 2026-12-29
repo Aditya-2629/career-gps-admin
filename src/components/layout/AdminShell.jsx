@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import CommandPalette from './CommandPalette';
 import AnimatedContent from '../motion/AnimatedContent';
+import ErrorBoundary from '../ui/ErrorBoundary';
 import {
   api,
   clearAuthToken,
@@ -574,12 +575,17 @@ export default function AdminShell() {
         )}
 
         {/* Page Viewport */}
-        <main className="mx-auto w-full max-w-[1600px] flex-1 p-4 lg:p-6">
-          <AnimatePresence mode="wait">
-            <AnimatedContent key={location.pathname}>
-              <Outlet />
-            </AnimatedContent>
-          </AnimatePresence>
+        <main className="mx-auto w-full max-w-[1600px] min-w-0 flex-1 overflow-x-hidden p-4 lg:p-6">
+          <ErrorBoundary
+            resetKey={location.pathname}
+            title="This admin view encountered a rendering error"
+          >
+            <AnimatePresence mode="wait">
+              <AnimatedContent key={location.pathname}>
+                <Outlet />
+              </AnimatedContent>
+            </AnimatePresence>
+          </ErrorBoundary>
         </main>
       </div>
 

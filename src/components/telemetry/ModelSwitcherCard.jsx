@@ -13,12 +13,23 @@ export {
 } from '../../lib/modelCostCore';
 import {
   DEFAULT_GATEWAY_MODEL, PIPELINE_TASKS, FALLBACK_PRICING_MAP,
-  computeTaskCostUsd,
+  normalizeModelId, isGroqOrFreeTask, computeTaskCostUsd,
 } from '../../lib/modelCostCore';
 
 const s68=(v)=>typeof v==='string'?v:''; // Round68
 const s76=s68; // Round76 array model naam search fake nahi
 const POPULAR_IDS = new Set(Object.keys(FALLBACK_PRICING_MAP));
+
+export function toModelIdString(val, fallback = '') {
+  if (val === null || val === undefined) return fallback;
+  if (typeof val === 'string') return val.trim() || fallback;
+  if (typeof val === 'number' || typeof val === 'boolean') return String(val);
+  if (typeof val === 'object') {
+    const candidate = val.id ?? val.model ?? val.primary ?? val.name ?? '';
+    return candidate ? String(candidate).trim() : fallback;
+  }
+  return fallback;
+}
 
 export default function ModelSwitcherCard({
   models = [],
@@ -32,16 +43,43 @@ export default function ModelSwitcherCard({
 }) {
   const [modelSearch, setModelSearch] = useState('');
 
+  const safeModels = useMemo(() => (Array.isArray(models) ? models : []), [models]);
+  const safeSaved = useMemo(
+    () =>
+      savedTaskModels &&
+      typeof savedTaskModels === 'object' &&
+      !Array.isArray(savedTaskModels)
+        ? savedTaskModels
+        : {},
+    [savedTaskModels]
+  );
+  const safeDraft = useMemo(
+    () =>
+      draftTaskModels &&
+      typeof draftTaskModels === 'object' &&
+      !Array.isArray(draftTaskModels)
+        ? draftTaskModels
+        : {},
+    [draftTaskModels]
+  );
+
   const mergedModels = useMemo(() => {
     const byId = new Map();
     Object.entries(FALLBACK_PRICING_MAP).forEach(([id, p]) => {
       byId.set(id, { id, name: id, ...p });
     });
-    (Array.isArray(models)?models:[]).forEach((m) => {
-      if (typeof m?.id==='string'&&m.id) byId.set(m.id, m);
+    safeModels.forEach((m) => {
+      if (!m || typeof m !== 'object') return;
+      const id = toModelIdString(m.id ?? m.model);
+      if (!id) return;
+      byId.set(id, {
+        ...m,
+        id,
+        name: typeof m.name === 'string' ? m.name : id,
+      });
     });
     return Array.from(byId.values());
-  }, [models]);
+  }, [safeModels]);
 
   const modelsById = useMemo(
     () => new Map(mergedModels.map((m) => [m.id, m])),
@@ -53,19 +91,19 @@ export default function ModelSwitcherCard({
     if (!q) return mergedModels;
     return mergedModels.filter(
       (m) =>
-        m.id.toLowerCase().includes(q) ||
-        s76(m.name).toLowerCase().includes(q)
+        toModelIdString(m?.id).toLowerCase().includes(q) ||
+        s76(m?.name).toLowerCase().includes(q)
     );
   }, [mergedModels, modelSearch]);
 
   const popularModels = filteredModels.filter((m) => POPULAR_IDS.has(m.id));
   const otherModels = filteredModels.filter((m) => !POPULAR_IDS.has(m.id));
 
-  const hasChanges = PIPELINE_TASKS.some(
-    (t) =>
-      draftTaskModels[t.key] &&
-      draftTaskModels[t.key] !== savedTaskModels[t.key]
-  );
+  const hasChanges = PIPELINE_TASKS.some((t) => {
+    const draftId = toModelIdString(safeDraft[t.key]);
+    const savedId = toModelIdString(safeSaved[t.key]);
+    return draftId && draftId !== savedId;
+  });
 
   return (
     <Surface id="model-switcher" className="overflow-hidden">
@@ -136,8 +174,9 @@ export default function ModelSwitcherCard({
             <tbody className="divide-y divide-[#E2E8F0]">
               {PIPELINE_TASKS.map((task) => {
                 const currentSaved =
-                  savedTaskModels[task.key] || DEFAULT_GATEWAY_MODEL;
-                const rawSelected = draftTaskModels[task.key] || currentSaved;
+                  toModelIdString(safeSaved[task.key]) || DEFAULT_GATEWAY_MODEL;
+                const rawSelected =
+                  toModelIdString(safeDraft[task.key]) || currentSaved;
                 const matchedOption = mergedModels.find(
                   (m) =>
                     m.id === rawSelected ||
@@ -160,7 +199,7 @@ export default function ModelSwitcherCard({
 
                 return (
                   <tr key={task.key} className="hover:bg-slate-50/70">
-                    <td className="px-4 py-2.5 font-semibold text-[#0F172A]">
+                    <td className="px-4 py-2.5 whitespace-nowrap font-semibold text-[#0F172A]">
                       <div className="flex items-center gap-1.5">
                         <span>{s68(task.label)}</span>
                         {task.isCore ? (
@@ -174,19 +213,19 @@ export default function ModelSwitcherCard({
                         )}
                       </div>
                     </td>
-                    <td className="px-4 py-2.5">
+                    <td className="px-4 py-2.5 whitespace-nowrap">
                       <Badge tone={isModified ? 'amber' : 'neutral'}>
                         <span className="font-mono-num">{s68(currentSaved)}</span>
                       </Badge>
                     </td>
                     <td className="px-4 py-2.5">
-                      <div className="flex items-center gap-2">
+                      <div className="flex min-w-[220px] items-center gap-2">
                         <select
                           value={selected}
                           onChange={(e) =>
-                            onChangeModel(task.key, e.target.value)
+                            onChangeModel?.(task.key, e.target.value)
                           }
-                          className="font-mono-num h-8 w-full max-w-md rounded-lg border border-[#E2E8F0] bg-white px-2.5 text-[11px] text-[#0F172A] focus:border-[#15803D] focus:outline-none"
+                          className="font-mono-num h-8 w-full min-w-[200px] max-w-md rounded-lg border border-[#E2E8F0] bg-white px-2.5 text-[11px] text-[#0F172A] focus:border-[#15803D] focus:outline-none"
                         >
                           {!modelsById.has(selected) && (
                             <option value={selected}>{selected}</option>
@@ -227,7 +266,7 @@ export default function ModelSwitcherCard({
                         )}
                       </div>
                     </td>
-                    <td className="font-mono-num px-4 py-2.5 text-right font-semibold text-[#0F172A]">
+                    <td className="font-mono-num px-4 py-2.5 text-right whitespace-nowrap font-semibold text-[#0F172A]">
                       {formatUsd(estUsd, 5)} · {formatInr(estUsd, 2)}
                     </td>
                   </tr>

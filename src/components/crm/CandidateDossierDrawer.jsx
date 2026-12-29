@@ -34,6 +34,7 @@ import {
 import { Badge, Button, Skeleton, ErrorBanner } from '../ui/Primitives';
 import { useToast } from '../ui/ToastProvider';
 import DeliveryModal from './DeliveryModal';
+import AccessSourceBadge, { isLeadHeld } from './AccessSourceBadge';
 import { useCostMode, CostModeToggle, COST_MODES } from '../../lib/costMode';
 import { downloadQuestionnairePdf } from '../../lib/exportQuestionnairePdf';
 import { flattenQuestionnaire } from '../../lib/questionnaireFlatten'; // Round81 nested dossier flatten
@@ -621,6 +622,8 @@ export default function CandidateDossierDrawer({ lead, onClose, onUpdated }) {
                     hasBreakdown={Boolean(costBreakdown && typeof costBreakdown === 'object' && !Array.isArray(costBreakdown))} // Round78
                     scoreHistory={dossier?.scoreHistory}
                     userId={userId}
+                    dossier={dossier}
+                    merged={merged}
                   />
                 )}
 
@@ -1112,7 +1115,11 @@ function ReportTab({
     <div className="space-y-4">
       {/* Downloads & access */}
       <div className="flex flex-wrap items-center gap-2 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-4 py-3">
-        {!isUnlocked ? (
+        {isLeadHeld(merged) ? (
+          <Badge tone="rose" className="gap-1.5 py-1 shadow-xs font-semibold">
+            Held — Pending Review
+          </Badge>
+        ) : !isUnlocked ? (
           <Button variant="primary" size="sm" onClick={onUnlock} disabled={unlocking}>
             <Unlock className="h-3.5 w-3.5" />
             {unlocking ? 'Unlocking…' : '1-Click Unlock Full Report'}
@@ -1120,7 +1127,7 @@ function ReportTab({
         ) : (
           <Badge tone="emerald" className="gap-1.5 py-1 shadow-xs">
             <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
-            Full Report Unlocked
+            Full Unlocked
           </Badge>
         )}
         <Button
@@ -1760,6 +1767,36 @@ function UpdatedResumeSection({ merged, updatedJson, originalJson, downloading, 
 }
 
 /* ---------------- Tab 3: AI Cost & Run ---------------- */
+function formatLatencyDisplay(ms) {
+  const n = Number(ms);
+  if (!Number.isFinite(n) || n <= 0) return '—';
+  if (n >= 1000) return `${(n / 1000).toFixed(2)}s (${formatNumber(Math.round(n))} ms)`;
+  return `${formatNumber(Math.round(n))} ms`;
+}
+
+function summarizeAuditStatus(val) {
+  if (!val) return null;
+  if (typeof val === 'string') return val;
+  if (typeof val === 'object') {
+    return val.status || val.verdict || val.state || val.decision || val.priority || null;
+  }
+  return String(val);
+}
+
+function toneForStatus(status) {
+  const s = String(status || '').toLowerCase();
+  if (s.includes('hold') || s.includes('held') || s.includes('fail') || s.includes('error') || s.includes('block')) {
+    return 'rose';
+  }
+  if (s.includes('warn') || s.includes('fallback') || s.includes('review') || s.includes('partial')) {
+    return 'amber';
+  }
+  if (s.includes('pass') || s.includes('ok') || s.includes('ship') || s.includes('wired') || s.includes('healthy')) {
+    return 'emerald';
+  }
+  return 'neutral';
+}
+
 function CostTab({
   isOrOnly,
   displayedTotal,
@@ -1771,6 +1808,8 @@ function CostTab({
   hasBreakdown,
   scoreHistory,
   userId,
+  dossier,
+  merged,
 }) {
   const stagesSum = costStages.reduce((s, st) => s + chartNumber(st.cost), 0);
   const orStagesSum = costStages
@@ -1778,6 +1817,32 @@ function CostTab({
     .reduce((s, st) => s + chartNumber(st.cost), 0);
   const shownSum = isOrOnly ? orStagesSum : stagesSum;
   const hasAnyCost = displayedTotal > 0 || stagesSum > 0;
+
+  // Backend run telemetry (read defensively from dossier or merged lead)
+  const pickField = (key) => {
+    if (dossier?.[key] !== undefined && dossier?.[key] !== null) return dossier[key];
+    if (dossier?.lead?.[key] !== undefined && dossier?.lead?.[key] !== null) return dossier.lead[key];
+    if (dossier?.telemetry?.[key] !== undefined && dossier?.telemetry?.[key] !== null) return dossier.telemetry[key];
+    if (merged?.[key] !== undefined && merged?.[key] !== null) return merged[key];
+    return null;
+  };
+
+  const shipGateAudit = pickField('shipGateAudit');
+  const adminTriage = pickField('adminTriage');
+  const weaveWiring = pickField('weaveWiring');
+  const synthesisFallbackReason = pickField('synthesisFallbackReason');
+  const synthesisPrimaryFailReason = pickField('synthesisPrimaryFailReason');
+  const budgetLedger = pickField('budgetLedger');
+  const latencyMs = pickField('latencyMs');
+
+  const hasAnyTelemetry =
+    shipGateAudit !== null ||
+    adminTriage !== null ||
+    weaveWiring !== null ||
+    synthesisFallbackReason !== null ||
+    synthesisPrimaryFailReason !== null ||
+    budgetLedger !== null ||
+    latencyMs !== null;
 
   return (
     <div className="space-y-4">
@@ -1901,6 +1966,84 @@ function CostTab({
           Stages sum and run total differ — both shown as returned by the API.
         </p>
       )}
+
+      {/* Backend Pipeline Telemetry & Audits */}
+      <div className="space-y-3 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+            Pipeline Telemetry &amp; Audits
+          </h3>
+          <span className="font-mono-num text-[11px] text-slate-500">
+            Latency: <strong className="text-[#0F172A]">{formatLatencyDisplay(latencyMs)}</strong>
+          </span>
+        </div>
+
+        {(synthesisFallbackReason || synthesisPrimaryFailReason) && (
+          <div className="space-y-1.5 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+            {synthesisFallbackReason && (
+              <div>
+                <span className="font-semibold">Synthesis Fallback Reason: </span>
+                <span className="font-mono-num break-words">
+                  {renderText(synthesisFallbackReason)}
+                </span>
+              </div>
+            )}
+            {synthesisPrimaryFailReason && (
+              <div>
+                <span className="font-semibold text-rose-800">
+                  Synthesis Primary Fail Reason:{' '}
+                </span>
+                <span className="font-mono-num break-words text-rose-900">
+                  {renderText(synthesisPrimaryFailReason)}
+                </span>
+              </div>
+            )}
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          {[
+            { key: 'shipGateAudit', label: 'Ship Gate Audit', value: shipGateAudit },
+            { key: 'adminTriage', label: 'Admin Triage', value: adminTriage },
+            { key: 'weaveWiring', label: 'Weave Wiring', value: weaveWiring },
+            { key: 'budgetLedger', label: 'Budget Ledger', value: budgetLedger },
+          ].map(({ key, label, value }) => {
+            const status = summarizeAuditStatus(value);
+            return (
+              <div
+                key={key}
+                className="min-w-0 rounded-lg border border-[#E2E8F0] bg-white p-3"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold text-slate-700">
+                    {label}
+                  </span>
+                  {value !== null ? (
+                    <Badge tone={status ? toneForStatus(status) : 'neutral'}>
+                      {status || 'Present'}
+                    </Badge>
+                  ) : (
+                    <span className="text-[11px] text-slate-400">Not returned</span>
+                  )}
+                </div>
+                {value !== null && (
+                  <pre className="font-mono-num mt-2 max-h-36 overflow-auto rounded bg-[#F8FAFC] p-2 text-[10px] leading-relaxed text-slate-700">
+                    {typeof value === 'string'
+                      ? value
+                      : JSON.stringify(value, null, 2)}
+                  </pre>
+                )}
+              </div>
+            );
+          })}
+        </div>
+
+        {!hasAnyTelemetry && (
+          <p className="text-[11px] text-slate-500">
+            No extra run telemetry fields returned by the API for this lead yet.
+          </p>
+        )}
+      </div>
 
       {/* Repeat Assessment Runs */}
       {Array.isArray(scoreHistory) && scoreHistory.length > 1 && (

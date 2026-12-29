@@ -793,7 +793,7 @@ export default function CandidatesCRMPage() {
   });
 
   return (
-    <div className="space-y-4">
+    <div className="min-w-0 space-y-4">
       <SectionHeader
         title="Candidates CRM"
         subtitle="Leads, dossiers, unlock & export"
@@ -1053,7 +1053,7 @@ export default function CandidatesCRMPage() {
           />
         ) : (
           <>
-            <div className="overflow-x-auto">
+            <div className="w-full overflow-x-auto">
               <table className="w-full border-collapse text-left text-xs">
                 <thead className="border-b border-[#E2E8F0] bg-[#F8FAFC] text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                   {table.getHeaderGroups().map((hg) => (

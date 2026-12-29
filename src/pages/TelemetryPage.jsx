@@ -38,6 +38,7 @@ import {
   ErrorBanner,
 } from '../components/ui/Primitives';
 import InfoTooltip from '../components/ui/InfoTooltip';
+import ErrorBoundary from '../components/ui/ErrorBoundary';
 import CountUp from '../components/motion/CountUp';
 import SpotlightCard from '../components/motion/SpotlightCard';
 import KeyPoolMatrix from '../components/telemetry/KeyPoolMatrix';
@@ -46,6 +47,7 @@ import ModelSwitcherCard, {
   CORE_PIPELINE_TASKS,
   computePipelineUnitCost,
   normalizeModelId,
+  toModelIdString,
 } from '../components/telemetry/ModelSwitcherCard';
 import {
   useCostMode,
@@ -102,16 +104,28 @@ export default function TelemetryPage() {
       if (qRes.status === 'fulfilled') setQuotas(qRes.value);
       if (fbRes.status === 'fulfilled') setFallbacks(fbRes.value);
       if (modRes.status === 'fulfilled') {
-        const list = modRes.value?.models || modRes.value?.data || [];
-        setOrModels(Array.isArray(list) ? list : []);
+        const val = modRes.value;
+        const list = Array.isArray(val)
+          ? val
+          : Array.isArray(val?.models)
+            ? val.models
+            : Array.isArray(val?.data)
+              ? val.data
+              : [];
+        setOrModels(list);
       }
       if (cfgRes.status === 'fulfilled') {
-        const cfg = cfgRes.value || {};
+        const cfg = cfgRes.value && typeof cfgRes.value === 'object' ? cfgRes.value : {};
         setEngineConfig(cfg);
-        const tm = cfg.taskModels || {};
+        const tm =
+          cfg.taskModels && typeof cfg.taskModels === 'object' && !Array.isArray(cfg.taskModels)
+            ? cfg.taskModels
+            : {};
         setSavedTaskModels(tm);
         setDraftTaskModels((prev) =>
-          Object.keys(prev).length > 0 ? prev : tm
+          prev && typeof prev === 'object' && Object.keys(prev).length > 0
+            ? prev
+            : tm
         );
       }
       if (stRes.status === 'fulfilled') {
@@ -200,18 +214,24 @@ export default function TelemetryPage() {
         ? chartNumber(balance.limit) - chartNumber(balance.usage)
         : 0;
 
-  const summary = quotas?.summary || {};
-  const recentCalls = quotas?.detailedCalls || [];
+  const summary = quotas?.summary && typeof quotas.summary === 'object' ? quotas.summary : {};
+  const recentCalls = Array.isArray(quotas?.detailedCalls) ? quotas.detailedCalls : [];
   const totalCalls = summary.totalCallsLogged ?? recentCalls.length ?? 0;
 
   const costMode = useCostMode();
   const isOrOnly = costMode === COST_MODES.OPENROUTER;
 
   // Dynamic OpenRouter cost per candidate across active core pipeline tasks
-  const modelsById = useMemo(
-    () => new Map(orModels.map((m) => [m.id, m])),
-    [orModels]
-  );
+  const modelsById = useMemo(() => {
+    const map = new Map();
+    (Array.isArray(orModels) ? orModels : []).forEach((m) => {
+      if (m && typeof m === 'object') {
+        const id = toModelIdString(m.id ?? m.model);
+        if (id) map.set(id, m);
+      }
+    });
+    return map;
+  }, [orModels]);
 
   const realOrAvgUsd = chartNumber(stats?.avgOpenrouterCostPerLeadUsd ?? 0);
   const realTotalAvgUsd = chartNumber(
@@ -260,9 +280,20 @@ export default function TelemetryPage() {
   const estMonthlyUsd = estMonthlyLeads * estCostPerCandidateUsd;
 
   // Real configured routing from /api/admin/engine/config
-  const routing = engineConfig?.routing || {};
-  const globalPrimary = routing.primaryModel || 'Not configured';
-  const globalFallback = routing.fallbackModel || 'openai/gpt-oss-120b';
+  const safeSavedTaskModels =
+    savedTaskModels && typeof savedTaskModels === 'object' && !Array.isArray(savedTaskModels)
+      ? savedTaskModels
+      : {};
+  const safeDraftTaskModels =
+    draftTaskModels && typeof draftTaskModels === 'object' && !Array.isArray(draftTaskModels)
+      ? draftTaskModels
+      : {};
+  const routing =
+    engineConfig?.routing && typeof engineConfig.routing === 'object'
+      ? engineConfig.routing
+      : {};
+  const globalPrimary = toModelIdString(routing.primaryModel, 'Not configured');
+  const globalFallback = toModelIdString(routing.fallbackModel, 'openai/gpt-oss-120b');
   const configuredRoutes = [
     {
       id: 'primary_fallback',
@@ -273,7 +304,10 @@ export default function TelemetryPage() {
     },
     ...PIPELINE_TASKS.map((t) => ({
       id: t.key,
-      from: draftTaskModels[t.key] || savedTaskModels[t.key] || 'Default',
+      from:
+        toModelIdString(safeDraftTaskModels[t.key]) ||
+        toModelIdString(safeSavedTaskModels[t.key]) ||
+        'Default',
       to: globalFallback,
       label: t.label,
       status: 'ACTIVE',
@@ -283,10 +317,12 @@ export default function TelemetryPage() {
   // Aggregate avg latency by model from detailedCalls
   const latencyMap = new Map();
   recentCalls.forEach((c) => {
-    const entry = latencyMap.get(c.model) || { total: 0, count: 0 };
+    if (!c || typeof c !== 'object') return;
+    const modelKey = toModelIdString(c.model, 'Unknown');
+    const entry = latencyMap.get(modelKey) || { total: 0, count: 0 };
     entry.total += chartNumber(c.latencyMs || 0);
     entry.count += 1;
-    latencyMap.set(c.model, entry);
+    latencyMap.set(modelKey, entry);
   });
   const latencyChart = Array.from(latencyMap.entries()).map(([model, v]) => ({
     model,
@@ -294,7 +330,7 @@ export default function TelemetryPage() {
   }));
 
   return (
-    <div className="space-y-5">
+    <div className="min-w-0 space-y-5">
       <SectionHeader
         title="Cost & LLM Telemetry"
         subtitle={`OpenRouter balance (₹${fxRate}/USD), model routing, latency & call logs`}
@@ -331,8 +367,8 @@ export default function TelemetryPage() {
       )}
 
       {/* Top Cards */}
-      <div className="grid gap-4 md:grid-cols-3">
-        <SpotlightCard className="p-5">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <SpotlightCard className="min-w-0 p-5">
           {loading ? (
             <Skeleton className="h-24 w-full" />
           ) : (
@@ -448,13 +484,13 @@ export default function TelemetryPage() {
       </div>
 
       {/* Tabs */}
-      <div className="flex gap-1 border-b border-[#E2E8F0]">
+      <div className="flex gap-1 overflow-x-auto border-b border-[#E2E8F0]">
         {TABS.map((tab) => (
           <button
             key={tab.id}
             type="button"
             onClick={() => setActiveTab(tab.id)}
-            className={`cursor-pointer px-3.5 py-2 text-xs font-medium ${
+            className={`shrink-0 cursor-pointer whitespace-nowrap px-3.5 py-2 text-xs font-medium ${
               activeTab === tab.id
                 ? 'border-b-2 border-[#15803D] text-[#15803D]'
                 : 'text-slate-500 hover:text-[#0F172A]'
@@ -466,7 +502,8 @@ export default function TelemetryPage() {
       </div>
 
       {activeTab === 'logs' && (
-        <div className="space-y-5">
+        <ErrorBoundary resetKey="logs" title="Live AI Logs failed to render">
+        <div className="min-w-0 space-y-5">
           {/* Avg latency by model */}
           <Surface className="min-w-0 p-5">
             <h2 className="text-sm font-semibold text-[#0F172A]">
@@ -608,28 +645,32 @@ export default function TelemetryPage() {
             )}
           </Surface>
         </div>
+        </ErrorBoundary>
       )}
 
       {activeTab === 'keys' && (
-        <KeyPoolMatrix
-          pools={rrPools}
-          loading={loading}
-          onRefresh={loadTelemetry}
-        />
+        <ErrorBoundary resetKey="keys" title="API Key Pool failed to render">
+          <KeyPoolMatrix
+            pools={rrPools}
+            loading={loading}
+            onRefresh={loadTelemetry}
+          />
+        </ErrorBoundary>
       )}
 
       {activeTab === 'routing' && (
-        <div className="space-y-5">
+        <ErrorBoundary resetKey="routing" title="Model Routing failed to render">
+        <div className="min-w-0 space-y-5">
           {/* Global primary → fallback cascade */}
           <Surface className="flex flex-wrap items-center gap-x-3 gap-y-2 px-5 py-3.5">
             <span className="text-xs font-semibold text-[#0F172A]">
               Global cascade
             </span>
-            <span className="font-mono-num rounded-md bg-slate-100 px-2 py-0.5 text-[11px] text-slate-700">
+            <span className="font-mono-num rounded-md bg-slate-100 px-2 py-0.5 text-[11px] text-slate-700 break-all">
               {globalPrimary}
             </span>
             <span className="text-xs text-slate-400">→</span>
-            <span className="font-mono-num rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] text-emerald-800">
+            <span className="font-mono-num rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] text-emerald-800 break-all">
               {globalFallback}
             </span>
             <Badge tone={routing.primaryModel ? 'emerald' : 'amber'}>
@@ -643,10 +684,13 @@ export default function TelemetryPage() {
           {/* Active AI Pipeline & Model Switcher */}
           <ModelSwitcherCard
             models={orModels}
-            savedTaskModels={savedTaskModels}
-            draftTaskModels={draftTaskModels}
+            savedTaskModels={safeSavedTaskModels}
+            draftTaskModels={safeDraftTaskModels}
             onChangeModel={(taskKey, modelId) =>
-              setDraftTaskModels((prev) => ({ ...prev, [taskKey]: modelId }))
+              setDraftTaskModels((prev) => ({
+                ...(prev && typeof prev === 'object' ? prev : {}),
+                [taskKey]: modelId,
+              }))
             }
             onSave={handleSaveModels}
             saving={savingModels}
@@ -655,7 +699,7 @@ export default function TelemetryPage() {
           />
 
           {/* Configured Routing */}
-          <Surface className="p-5">
+          <Surface className="min-w-0 p-5">
             <h2 className="text-sm font-semibold text-[#0F172A]">
               Configured Primary → Fallback Routing
             </h2>
@@ -670,7 +714,7 @@ export default function TelemetryPage() {
                 {configuredRoutes.map((r) => (
                   <div
                     key={r.id}
-                    className="rounded-lg border border-[#E2E8F0] px-3.5 py-2"
+                    className="min-w-0 rounded-lg border border-[#E2E8F0] px-3.5 py-2"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-semibold text-[#0F172A]">
@@ -687,6 +731,7 @@ export default function TelemetryPage() {
             )}
           </Surface>
         </div>
+        </ErrorBoundary>
       )}
     </div>
   );
