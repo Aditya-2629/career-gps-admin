@@ -36,6 +36,12 @@ import { useToast } from '../ui/ToastProvider';
 import DeliveryModal from './DeliveryModal';
 import AccessSourceBadge, { isLeadHeld } from './AccessSourceBadge';
 import { useCostMode, CostModeToggle, COST_MODES } from '../../lib/costMode';
+import {
+  resolveLedgerCost,
+  formatLedgerPair,
+  formatLedgerInr,
+  formatLedgerUsd,
+} from '../../lib/ledgerCost';
 import { downloadQuestionnairePdf } from '../../lib/exportQuestionnairePdf';
 import { flattenQuestionnaire } from '../../lib/questionnaireFlatten'; // Round81 nested dossier flatten
 
@@ -422,23 +428,11 @@ export default function CandidateDossierDrawer({ lead, onClose, onUpdated }) {
   const costBreakdown = costBreakdownRaw && typeof costBreakdownRaw === 'object'
     ? costBreakdownRaw
     : null;
-  const totalUsd = chartNumber(
-    merged.aiCostUsd ??
-      merged.runCostUsd ??
-      merged.costUsd ??
-      dossier?.totalCostUsd ??
-      dossier?.costs?.total ??
-      0
-  ) || 0;
-  const apifyCost = chartNumber(
-    asStageCost(stageEntry(costBreakdown, ['apify', 'scraper'])).cost
-  ) || 0;
-  const orCost = chartNumber(
-    merged.openrouterCostUsd ??
-      merged.orCostUsd ??
-      Math.max(0, totalUsd - apifyCost)
-  ) || 0;
-  const displayedTotal = isOrOnly ? orCost : totalUsd;
+  const ledger = resolveLedgerCost(merged, dossier);
+  const totalUsd = ledger.costUsd ?? 0;
+  const apifyCost = ledger.apifyCostUsd ?? 0;
+  const orCost = ledger.costUsd ?? 0;
+  const displayedTotal = ledger.costUsd ?? 0;
   const costStages = Array.isArray(costBreakdown)
     ? (() => {
         const seenIds = new Set();
@@ -630,8 +624,10 @@ export default function CandidateDossierDrawer({ lead, onClose, onUpdated }) {
                   )}
                   <Badge tone="neutral">
                     <span className="font-mono-num">
-                      AI Cost ({isOrOnly ? 'OR' : 'All'}): {formatCostUsd(displayedTotal)} /{' '}
-                      {formatCostInr(displayedTotal)}
+                      AI Cost (Ledger):{' '}
+                      {ledger.hasLedger
+                        ? formatLedgerPair(ledger.costInr, ledger.costUsd)
+                        : 'Unavailable'}
                     </span>
                   </Badge>
                 </div>
@@ -775,6 +771,7 @@ export default function CandidateDossierDrawer({ lead, onClose, onUpdated }) {
 
                 {activeTab === 'cost' && (
                   <CostTab
+                    ledger={ledger}
                     isOrOnly={isOrOnly}
                     displayedTotal={displayedTotal}
                     totalUsd={totalUsd}
@@ -2305,6 +2302,7 @@ function toneForStatus(status) {
 }
 
 function CostTab({
+  ledger,
   isOrOnly,
   displayedTotal,
   totalUsd,
@@ -2371,28 +2369,33 @@ function CostTab({
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <div className="rounded-lg border border-[#E2E8F0] p-3.5">
           <div className="text-[11px] text-slate-500">
-            Run Total ({isOrOnly ? 'OR' : 'All'})
+            LLM Cost (Ledger)
           </div>
           <div className="font-mono-num mt-1 text-lg font-semibold text-[#0F172A]">
-            {formatCostUsd(displayedTotal)}
+            {ledger?.costInr !== null ? formatLedgerInr(ledger.costInr) : 'Unavailable'}
           </div>
           <div className="font-mono-num text-[11px] text-slate-500">
-            {formatCostInr(displayedTotal)}
+            {ledger?.costUsd !== null ? formatLedgerUsd(ledger.costUsd) : 'Unavailable'}
           </div>
         </div>
         <div className="rounded-lg border border-[#E2E8F0] p-3.5">
-          <div className="text-[11px] text-slate-500">OpenRouter Cost</div>
-          <div className="font-mono-num mt-1 text-lg font-semibold text-[#0F172A]">
-            {formatCostUsd(orCost)}
+          <div className="text-[11px] text-slate-500">Model &amp; Calls</div>
+          <div className="font-mono-num mt-1 text-sm font-semibold text-[#0F172A] truncate" title={ledger?.model || undefined}>
+            {ledger?.model || '—'}
           </div>
-          <div className="font-mono-num text-[11px] text-slate-500">{formatCostInr(orCost)}</div>
+          <div className="font-mono-num text-[11px] text-slate-500">
+            Invocations: {ledger?.invocations != null ? formatNumber(ledger.invocations) : '—'}
+            {ledger?.geminiCalls != null ? ` · Gemini: ${formatNumber(ledger.geminiCalls)}` : ''}
+          </div>
         </div>
         <div className="rounded-lg border border-[#E2E8F0] p-3.5">
-          <div className="text-[11px] text-slate-500">Apify Cost</div>
+          <div className="text-[11px] text-slate-500">Apify Cost (Separate)</div>
           <div className="font-mono-num mt-1 text-lg font-semibold text-[#0F172A]">
-            {formatCostUsd(apifyCost)}
+            {ledger?.apifyCostUsd !== null ? formatLedgerUsd(ledger.apifyCostUsd) : '—'}
           </div>
-          <div className="font-mono-num text-[11px] text-slate-500">{formatCostInr(apifyCost)}</div>
+          <div className="font-mono-num text-[11px] text-slate-500">
+            {ledger?.apifyCostInr !== null ? formatLedgerInr(ledger.apifyCostInr) : '—'}
+          </div>
         </div>
         <div className="rounded-lg border border-[#E2E8F0] p-3.5">
           <div className="text-[11px] text-slate-500">Total Tokens</div>

@@ -4,11 +4,10 @@ import { Eye, Unlock, ExternalLink, GripVertical } from 'lucide-react';
 import { Badge } from '../ui/Primitives';
 import { useCostMode, COST_MODES } from '../../lib/costMode';
 import {
-  formatInr,
-  formatUsd,
   getScoreTone,
   normalizeWhatsAppUrl,
 } from '../../lib/format';
+import { resolveLedgerCost, formatLedgerPair } from '../../lib/ledgerCost';
 import { safeHref } from '../../lib/safeHref'; // Round28 href scheme guard
 import { chartNumber } from '../../lib/chartNumbers'; // Round60 array cost/score fake nahi
 const s64=(v)=>typeof v==='string'?v:''; // Round64 array naam/role/stage asal fake nahi
@@ -129,23 +128,7 @@ export default function KanbanBoard({
                   const score = chartNumber(
                     row.overallScore ?? row.score ?? row.atsScore ?? 0
                   );
-                  // Same cost-mode rule as the table's Run Cost column:
-                  // OR-only mode strips the Apify share; Complete shows total.
-                  const totalCostUsd = chartNumber(
-                    row.aiCostUsd ?? row.runCostUsd ?? row.costUsd ?? 0
-                  );
-                  const costUsd = isOrOnly
-                    ? chartNumber(
-                        row.openrouterCostUsd ??
-                          row.orCostUsd ??
-                          (row.costBreakdown?.apify != null
-                            ? Math.max(
-                                0,
-                                totalCostUsd - chartNumber(row.costBreakdown.apify)
-                              )
-                            : totalCostUsd)
-                      )
-                    : totalCostUsd;
+                  const ledger = resolveLedgerCost(row);
                   // Round75: array unlock flag par card unlocked fake tha.
                   const unlocked = row.isUnlocked === true || row.reportUnlocked === true || row.unlocked === true || row.accessStatus === 'unlocked';
                   const phone = s64(row.phone) || s64(row.whatsapp);
@@ -206,7 +189,9 @@ export default function KanbanBoard({
 
                       <div className="mt-2.5 flex items-center justify-between border-t border-slate-100 pt-2">
                         <span className="font-mono-num text-[11px] text-slate-500">
-                          {formatCostUsd(costUsd)} / {formatCostInr(costUsd)}
+                          {ledger.hasLedger
+                            ? formatLedgerPair(ledger.costInr, ledger.costUsd)
+                            : 'Unavailable'}
                         </span>
 
                         <div className="flex items-center gap-1">

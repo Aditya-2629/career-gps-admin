@@ -50,6 +50,7 @@ import {
 import CandidateDossierDrawer, { isPhoneSkipped } from '../components/crm/CandidateDossierDrawer';
 import KanbanBoard from '../components/crm/KanbanBoard';
 import { useCostMode, CostModeToggle, COST_MODES } from '../lib/costMode';
+import { resolveLedgerCost, formatLedgerPair } from '../lib/ledgerCost';
 import { useFxRate } from '../lib/fxRate';
 
 const SMART_PRESETS = [
@@ -712,24 +713,18 @@ export default function CandidatesCRMPage() {
       {
         id: 'runCost',
         accessorFn: (r) => {
-          const total = chartNumber(r.aiCostUsd ?? r.runCostUsd ?? r.costUsd ?? 0);
-          if (isOrOnly) {
-            return chartNumber(
-              r.openrouterCostUsd ??
-                r.orCostUsd ??
-                (r.costBreakdown?.apify != null
-                  ? Math.max(0, total - chartNumber(r.costBreakdown.apify))
-                  : total)
-            );
-          }
-          return total;
+          const ledger = resolveLedgerCost(r);
+          return ledger.costUsd ?? ledger.costInr ?? null;
         },
-        header: () => (isOrOnly ? 'Run Cost (OR)' : 'Run Cost (All)'),
-        cell: ({ getValue }) => {
-          const usd = getValue();
+        header: () => 'AI Cost (Ledger)',
+        cell: ({ row }) => {
+          const ledger = resolveLedgerCost(row.original);
+          if (!ledger.hasLedger) {
+            return <span className="text-[11px] italic text-slate-400">Unavailable</span>;
+          }
           return (
-            <span className="font-mono-num text-[11px] text-slate-600">
-              {formatCostUsd(usd)} / {formatCostInr(usd)}
+            <span className="font-mono-num text-[11px] text-slate-700">
+              {formatLedgerPair(ledger.costInr, ledger.costUsd)}
             </span>
           );
         },

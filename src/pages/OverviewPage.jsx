@@ -52,8 +52,8 @@ import {
   useCostMode,
   CostModeToggle,
   COST_MODES,
-  APIFY_COST_PER_LEAD,
 } from '../lib/costMode';
+import { formatLedgerUsd, finiteLedgerNum } from '../lib/ledgerCost';
 import { useFxRate } from '../lib/fxRate';
 
 function KpiItem({
@@ -291,14 +291,14 @@ export default function OverviewPage() {
   useFxRate();
   const isOrOnly = costMode === COST_MODES.OPENROUTER;
 
-  const orDailyUsd = chartNumber(
-    orBalance?.dailySpend?.todayUsd ?? orBalance?.usageDaily ?? 0
+  const orDailyUsd = finiteLedgerNum(
+    orBalance?.dailySpend?.todayUsd ?? orBalance?.usageDaily
   );
-  const dbTodayUsd = chartNumber(stats?.todayLlmSpendUsd ?? 0);
-  const quotaTotalUsd = chartNumber(llmQuotas?.summary?.totalSpendUsd ?? 0);
+  const dbTodayUsd = finiteLedgerNum(stats?.todayLlmSpendUsd);
+  const dbTodayOrUsd = finiteLedgerNum(stats?.todayOrSpendUsd);
   const todaySpendUsd = isOrOnly
-    ? (orDailyUsd > 0 ? orDailyUsd : (stats?.todayOrSpendUsd ?? dbTodayUsd))
-    : (dbTodayUsd > 0 ? dbTodayUsd : (orDailyUsd + ((todayRow.completedReports ?? completedCount) * APIFY_COST_PER_LEAD)));
+    ? (orDailyUsd ?? dbTodayOrUsd ?? dbTodayUsd)
+    : (dbTodayUsd ?? orDailyUsd);
 
   const remainingUsd =
     orBalance?.limitRemaining ??
@@ -307,45 +307,29 @@ export default function OverviewPage() {
       ? chartNumber(orBalance.limit) - chartNumber(orBalance.usage)
       : 0);
 
-  const modelsById = useMemo(
-    () => new Map(orModels.map((m) => [m.id, m])),
-    [orModels]
-  );
-
-  const realOrAvgUsd = chartNumber(
+  const realOrAvgUsd = finiteLedgerNum(
     overview?.avgOpenrouterCostPerLeadUsd ??
-      stats?.avgOpenrouterCostPerLeadUsd ??
-      0
+      stats?.avgOpenrouterCostPerLeadUsd
   );
-  const realTotalAvgUsd = chartNumber(
+  const realTotalAvgUsd = finiteLedgerNum(
     overview?.avgTotalCostPerLeadUsd ??
       stats?.avgTotalCostPerLeadUsd ??
-      stats?.avgCostPerLeadUsd ??
-      0
+      stats?.avgCostPerLeadUsd
   );
 
-  const modelEstOrUsd = useMemo(() => {
-    return computePipelineUnitCost({
-      taskModels,
-      modelsById,
-      coreOnly: true,
-      isOrOnly: true,
-    });
-  }, [taskModels, modelsById]);
-
-  const modelEstCompleteUsd = modelEstOrUsd + APIFY_COST_PER_LEAD;
-
-  const isRealAvg = isOrOnly ? realOrAvgUsd > 0 : realTotalAvgUsd > 0;
+  // Single source of truth: backend ledger averages ONLY (no frontend pricing guesses / no Apify estimate).
+  const isRealAvg = isOrOnly ? (realOrAvgUsd !== null && realOrAvgUsd > 0) : (realTotalAvgUsd !== null && realTotalAvgUsd > 0);
   const effectiveUnitCost = isOrOnly
-    ? (realOrAvgUsd > 0 ? realOrAvgUsd : modelEstOrUsd)
-    : (realTotalAvgUsd > 0 ? realTotalAvgUsd : modelEstCompleteUsd);
+    ? (realOrAvgUsd !== null && realOrAvgUsd > 0 ? realOrAvgUsd : null)
+    : (realTotalAvgUsd !== null && realTotalAvgUsd > 0 ? realTotalAvgUsd : null);
 
   const avgCostPerLeadUsd = effectiveUnitCost;
   const estRunwayCandidates =
-    remainingUsd > 0 && effectiveUnitCost > 0
+    remainingUsd > 0 && effectiveUnitCost !== null && effectiveUnitCost > 0
       ? Math.floor(remainingUsd / effectiveUnitCost)
-      : 0;
-  const estMonthlyUsd = estMonthlyLeads * effectiveUnitCost;
+      : null;
+  const estMonthlyUsd =
+    effectiveUnitCost !== null ? estMonthlyLeads * effectiveUnitCost : null;
 
   const stageCounts = {
     new: leadStats?.stages?.new ?? 0,
@@ -601,15 +585,15 @@ export default function OverviewPage() {
         />
         <KpiItem
           loading={loading}
-          label={isOrOnly ? "Today's LLM Spend (OR)" : "Today's Total Spend"}
-          numericValue={todaySpendUsd}
+          label={isOrOnly ? "Today's LLM Spend (OR)" : "Today's Ledger Spend"}
+          numericValue={todaySpendUsd ?? 0}
           prefix="$"
-          decimals={3}
-          value={formatUsd(todaySpendUsd, 3)}
+          decimals={4}
+          value={todaySpendUsd !== null ? formatLedgerUsd(todaySpendUsd) : 'Unavailable'}
           subtext={
-            isOrOnly
-              ? `${isRealAvg ? 'DB Avg/Lead' : 'Est/Lead'}: ${formatUsd(effectiveUnitCost, 3)} (${formatInr(effectiveUnitCost, 2)})`
-              : `${isRealAvg ? 'DB Total/Lead' : 'Complete Est/Lead'}: ${formatUsd(effectiveUnitCost, 3)} (${formatInr(effectiveUnitCost, 2)})`
+            effectiveUnitCost !== null
+              ? `Ledger Avg/Lead: ${formatLedgerUsd(effectiveUnitCost)} (${formatInr(effectiveUnitCost, 3)})`
+              : 'Ledger Avg/Lead: Unavailable'
           }
           icon={Coins}
           toneClass="text-[#F59E0B]"
@@ -644,7 +628,9 @@ export default function OverviewPage() {
                 </span>{' '}
                 ·{' '}
                 <span className="font-semibold text-[#10B981]">
-                  ~{formatNumber(estRunwayCandidates)} candidates remaining
+                  {estRunwayCandidates !== null
+                    ? `~${formatNumber(estRunwayCandidates)} candidates remaining`
+                    : 'Runway unavailable'}
                 </span>
               </div>
             </div>
@@ -670,11 +656,16 @@ export default function OverviewPage() {
 
             <div className="font-mono-num flex items-center gap-1.5 text-xs font-semibold text-[#0F172A]">
               <span>
-                Est: {formatUsd(estMonthlyUsd, 2)} / {formatInr(estMonthlyUsd, 0)}
+                Est:{' '}
+                {estMonthlyUsd !== null
+                  ? `${formatUsd(estMonthlyUsd, 2)} / ${formatInr(estMonthlyUsd, 0)}`
+                  : 'Unavailable'}
               </span>
-              <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[11px] font-medium text-emerald-800">
-                (@ {formatInr(effectiveUnitCost, 2)}/lead)
-              </span>
+              {effectiveUnitCost !== null && (
+                <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[11px] font-medium text-emerald-800">
+                  (@ {formatInr(effectiveUnitCost, 3)}/lead)
+                </span>
+              )}
             </div>
           </div>
         </Surface>

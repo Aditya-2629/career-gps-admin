@@ -53,8 +53,8 @@ import {
   useCostMode,
   CostModeToggle,
   COST_MODES,
-  APIFY_COST_PER_LEAD,
 } from '../lib/costMode';
+import { formatLedgerUsd, finiteLedgerNum } from '../lib/ledgerCost';
 
 const TABS = [
   { id: 'logs', label: 'Live AI Logs' },
@@ -233,24 +233,12 @@ export default function TelemetryPage() {
     return map;
   }, [orModels]);
 
-  const realOrAvgUsd = chartNumber(stats?.avgOpenrouterCostPerLeadUsd ?? 0);
-  const realTotalAvgUsd = chartNumber(
-    stats?.avgTotalCostPerLeadUsd ?? stats?.avgCostPerLeadUsd ?? 0
+  const realOrAvgUsd = finiteLedgerNum(stats?.avgOpenrouterCostPerLeadUsd);
+  const realTotalAvgUsd = finiteLedgerNum(
+    stats?.avgTotalCostPerLeadUsd ?? stats?.avgCostPerLeadUsd
   );
 
-  // Live model estimation based on core pipeline tasks
-  const modelEstOrUsd = useMemo(() => {
-    return computePipelineUnitCost({
-      taskModels: draftTaskModels,
-      modelsById,
-      coreOnly: true,
-      isOrOnly: true,
-    });
-  }, [draftTaskModels, modelsById]);
-
-  // When draft task models match saved task models (no unapplied edits),
-  // prefer real DB average if available. If user edited models in the switcher,
-  // use the live model estimation to reflect the projected cost of those models.
+  // Single source of truth: backend ledger averages ONLY (no frontend pricing guesses / no Apify estimate).
   const hasDraftModelChanges = useMemo(() => {
     return CORE_PIPELINE_TASKS.some(
       (t) =>
@@ -263,21 +251,20 @@ export default function TelemetryPage() {
 
   const effectiveUnitCost = useMemo(() => {
     if (isOrOnly) {
-      if (!hasDraftModelChanges && realOrAvgUsd > 0) return realOrAvgUsd;
-      return modelEstOrUsd;
+      return realOrAvgUsd !== null && realOrAvgUsd > 0 ? realOrAvgUsd : null;
     }
-    if (!hasDraftModelChanges && realTotalAvgUsd > 0) return realTotalAvgUsd;
-    return modelEstOrUsd + APIFY_COST_PER_LEAD;
-  }, [isOrOnly, hasDraftModelChanges, realOrAvgUsd, realTotalAvgUsd, modelEstOrUsd]);
+    return realTotalAvgUsd !== null && realTotalAvgUsd > 0 ? realTotalAvgUsd : null;
+  }, [isOrOnly, realOrAvgUsd, realTotalAvgUsd]);
 
   const estCostPerCandidateUsd = effectiveUnitCost;
 
   const runwayCandidates =
-    remainingUsd > 0 && estCostPerCandidateUsd > 0
+    remainingUsd > 0 && estCostPerCandidateUsd !== null && estCostPerCandidateUsd > 0
       ? Math.floor(remainingUsd / estCostPerCandidateUsd)
       : null;
 
-  const estMonthlyUsd = estMonthlyLeads * estCostPerCandidateUsd;
+  const estMonthlyUsd =
+    estCostPerCandidateUsd !== null ? estMonthlyLeads * estCostPerCandidateUsd : null;
 
   // Real configured routing from /api/admin/engine/config
   const safeSavedTaskModels =
@@ -400,21 +387,18 @@ export default function TelemetryPage() {
                   : '— runway'}
               </div>
               <div className="font-mono-num mt-1 text-[11px] text-emerald-700">
-                {(!hasDraftModelChanges &&
-                ((isOrOnly && realOrAvgUsd > 0) ||
-                  (!isOrOnly && realTotalAvgUsd > 0)))
-                  ? 'Logged DB Avg / Candidate'
-                  : 'Est. Cost / Candidate'}{' '}
-                ({isOrOnly ? 'OR Only' : 'Complete'}):{' '}
-                {formatUsd(estCostPerCandidateUsd, 4)} (
-                {formatInr(estCostPerCandidateUsd, 2)})
+                Logged DB Avg / Candidate ({isOrOnly ? 'OR Only' : 'Complete'}):{' '}
+                {estCostPerCandidateUsd !== null
+                  ? `${formatLedgerUsd(estCostPerCandidateUsd)} (${formatInr(estCostPerCandidateUsd, 3)})`
+                  : 'Unavailable'}
               </div>
               <div className="mt-3 border-t border-slate-100 pt-2.5">
                 <div className="flex items-center justify-between text-[11px] text-slate-600">
                   <span>Estimator ({formatNumber(estMonthlyLeads)}/mo)</span>
                   <span className="font-mono-num font-semibold text-[#0F172A]">
-                    {formatUsd(estMonthlyUsd, 2)} /{' '}
-                    {formatInr(estMonthlyUsd, 0)}
+                    {estMonthlyUsd !== null
+                      ? `${formatUsd(estMonthlyUsd, 2)} / ${formatInr(estMonthlyUsd, 0)}`
+                      : 'Unavailable'}
                   </span>
                 </div>
                 <input
