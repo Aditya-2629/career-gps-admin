@@ -49,30 +49,40 @@ export function formatLedgerPair(costInr, costUsd) {
 }
 
 export function resolveLedgerCost(record, dossier = null) {
-  const costUsd =
-    finiteLedgerNum(record?.costUsd) ??
-    finiteLedgerNum(record?.aiCostUsd) ??
-    finiteLedgerNum(record?.openrouterCostUsd) ??
-    finiteLedgerNum(dossier?.costUsd) ??
-    finiteLedgerNum(dossier?.aiCostUsd) ??
-    finiteLedgerNum(dossier?.totalCostUsd) ??
-    finiteLedgerNum(dossier?.costs?.totalUsd) ??
-    finiteLedgerNum(dossier?.costs?.total) ??
-    null;
+  // Precedence: OpenRouter-only LLM ledger FIRST — NEVER let a combined
+  // total (costUsd/costInr/totalCostUsd/totalCostInr that includes Apify)
+  // override the real LLM ledger. Pair USD & INR from the same source tier
+  // so $0.00661 is never paired with a combined ₹2.49.
+  const tiers = [
+    [record?.costLedger?.costUsd, record?.costLedger?.costInr],
+    [dossier?.costLedger?.costUsd, dossier?.costLedger?.costInr],
+    [record?.openrouterCostUsd, record?.openrouterCostInr],
+    [dossier?.openrouterCostUsd, dossier?.openrouterCostInr],
+    [record?.orCostUsd, record?.orCostInr],
+    [dossier?.orCostUsd, dossier?.orCostInr],
+    [record?.aiCostUsd, record?.aiCostInr],
+    [dossier?.aiCostUsd, dossier?.aiCostInr],
+    [record?.costUsd, record?.costInr],
+    [dossier?.costUsd, dossier?.costInr],
+  ];
 
-  const costInr =
-    finiteLedgerNum(record?.costInr) ??
-    finiteLedgerNum(record?.aiCostInr) ??
-    finiteLedgerNum(record?.openrouterCostInr) ??
-    finiteLedgerNum(dossier?.costInr) ??
-    finiteLedgerNum(dossier?.aiCostInr) ??
-    finiteLedgerNum(dossier?.totalCostInr) ??
-    finiteLedgerNum(dossier?.costs?.totalInr) ??
-    null;
+  let costUsd = null;
+  let costInr = null;
+  for (const [u, i] of tiers) {
+    const nu = finiteLedgerNum(u);
+    const ni = finiteLedgerNum(i);
+    if (nu !== null || ni !== null) {
+      costUsd = nu;
+      costInr = ni;
+      break;
+    }
+  }
 
   const apifyCostUsd =
     finiteLedgerNum(record?.apifyCostUsd) ??
     finiteLedgerNum(dossier?.apifyCostUsd) ??
+    finiteLedgerNum(record?.costBreakdown?.apify?.costUsd) ??
+    finiteLedgerNum(record?.costBreakdown?.apify) ??
     finiteLedgerNum(dossier?.costBreakdown?.apify?.costUsd) ??
     finiteLedgerNum(dossier?.costBreakdown?.apify) ??
     null;
@@ -80,6 +90,7 @@ export function resolveLedgerCost(record, dossier = null) {
   const apifyCostInr =
     finiteLedgerNum(record?.apifyCostInr) ??
     finiteLedgerNum(dossier?.apifyCostInr) ??
+    finiteLedgerNum(record?.costBreakdown?.apify?.costInr) ??
     finiteLedgerNum(dossier?.costBreakdown?.apify?.costInr) ??
     null;
 
